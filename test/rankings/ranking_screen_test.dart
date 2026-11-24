@@ -365,4 +365,60 @@ void main() {
     final g = t.getRect(find.byKey(const ValueKey('rankings_gender')));
     expect(g.top, greaterThanOrEqualTo(f.bottom));
   });
+
+  group('initial format', () {
+    test('locationFor / normalizeFormat', () {
+      expect(RankingScreen.locationFor('odi'), '/discover/rankings?format=ODI');
+      expect(RankingScreen.locationFor(null), '/discover/rankings');
+      expect(RankingScreen.locationFor('IPL'), '/discover/rankings');
+      expect(RankingScreen.normalizeFormat(' t20 '), 'T20');
+    });
+
+    testWidgets('initialFormat opens on that format', (t) async {
+      final api = FakeApi(discoverFixtures);
+      await t.pumpWidget(
+        routerApp(
+          testRouter('/ranking', const RankingScreen(initialFormat: 'odi')),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(find.text("Men's ODI team rankings"), findsOneWidget);
+      expect(
+        api.requests
+            .where((u) => u.path == '/rank')
+            .map((u) => u.queryParameters['matchType']),
+        ['ODI'],
+        reason: 'no wasted Test request first',
+      );
+    });
+
+    testWidgets('the format query parameter preselects the format', (t) async {
+      final api = FakeApi(discoverFixtures);
+      final r = testRouter('/ranking', const RankingScreen());
+      r.go('/ranking?format=T20');
+      await t.pumpWidget(routerApp(r));
+      await t.pumpAndSettle();
+      expect(find.text("Men's T20 team rankings"), findsOneWidget);
+      expect(
+        api.requests
+            .where((u) => u.path == '/rank')
+            .map((u) => u.queryParameters['matchType']),
+        ['T20'],
+      );
+
+      // Re-opened on another format while the page is alive.
+      r.go('/ranking?format=ODI');
+      await settle(t);
+      expect(find.text("Men's ODI team rankings"), findsOneWidget);
+    });
+
+    testWidgets('an unknown format falls back to Test', (t) async {
+      FakeApi(discoverFixtures);
+      final r = testRouter('/ranking', const RankingScreen());
+      r.go('/ranking?format=IPL');
+      await t.pumpWidget(routerApp(r));
+      await t.pumpAndSettle();
+      expect(find.text("Men's Test team rankings"), findsOneWidget);
+    });
+  });
 }

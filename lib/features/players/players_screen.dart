@@ -14,6 +14,7 @@ import '../../core/widgets/titles.dart';
 import '../ads/ads.dart';
 import '../discover/discover_cache.dart';
 import 'player_models.dart';
+import 'player_search_rank.dart';
 import 'widgets/player_widgets.dart';
 
 /// Trending players (shared with the Discover hub preview, cached).
@@ -311,22 +312,25 @@ class _PlayersScreenState extends State<PlayersScreen> {
         search: q,
       );
       if (!mounted || gen != _searchGen) return;
-      final seen = <String>{};
-      final merged = [
+      final merged = mergePlayerResults([
         // Only keep server rows that really match (the endpoint can return
         // its trending list unfiltered).
         ...CountryPlayer.listFrom(
           res.data,
         ).where((p) => nameMatches(p.name, q)),
         ...local,
-      ].where((p) => seen.add(p.playerKey.isEmpty ? p.id : p.playerKey)).toList();
+      ]);
       setState(() {
-        _results = merged;
+        _results = rankPlayersForQuery(merged, q, trendingKeys: _trendingKeys);
         _searching = false;
       });
     } catch (e) {
       if (!mounted || gen != _searchGen) return;
-      final l = local.toList();
+      final l = rankPlayersForQuery(
+        mergePlayerResults(local),
+        q,
+        trendingKeys: _trendingKeys,
+      );
       setState(() {
         _results = l;
         _searchError = l.isEmpty ? friendlyError(e) : null;
@@ -334,6 +338,11 @@ class _PlayersScreenState extends State<PlayersScreen> {
       });
     }
   }
+
+  Set<String> get _trendingKeys => {
+    for (final p in _trending ?? const <CountryPlayer>[])
+      if (p.playerKey.isNotEmpty) p.playerKey,
+  };
 
   Future<void> _openPlayer(CountryPlayer p) async {
     if (_navigating || p.playerKey.isEmpty) return;

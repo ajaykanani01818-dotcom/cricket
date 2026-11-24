@@ -214,6 +214,7 @@ class PointsRow {
     required this.position,
     required this.key,
     required this.shortName,
+    this.name,
     this.logo,
     required this.matches,
     required this.won,
@@ -231,8 +232,21 @@ class PointsRow {
   final int position;
   final String key;
   final String shortName;
+
+  /// Full team name when the provider sends one (`name` / `teamName`).
+  final String? name;
   final String? logo;
   final String matches, won, lost, tied, noResult, points, nrr;
+
+  /// True when [shortName] is a compact code (e.g. "ARA", "UAEB") that
+  /// fits one line of the narrow Team column. Single words such as "Gulf"
+  /// or "Dubai" are truncated names, not codes (the full name is shown).
+  bool get hasCode => _isCode(shortName);
+
+  static bool _isCode(String s) => RegExp(r'^[A-Z0-9]{2,5}$').hasMatch(s.trim());
+
+  /// What the Team column shows: the code, else the full name (2 lines).
+  String get teamLabel => hasCode ? shortName.trim() : (name ?? shortName);
 
   /// 'Q' / 'E' only when the provider sets `qualify` / `eliminate`.
   final String? marker;
@@ -240,6 +254,43 @@ class PointsRow {
   /// Last five results, oldest first ('W' / 'L').
   final List<String> form;
   final List<TeamResult> results;
+
+  /// This row with the full team [name] (and non-code opponents) resolved from data
+  /// the series hub already loaded ([SeriesTeamNames]). Provider values win
+  /// when nothing matches.
+  PointsRow withNames(SeriesTeamNames names) {
+    final full = name ?? names.lookup(key: key, short: shortName);
+    var changed = full != name;
+    final res = [
+      for (final r in results)
+        () {
+          // Codes ("UT") stay, as in the table; truncated names resolve.
+          if (_isCode(r.opponent)) return r;
+          final o = names.lookup(short: r.opponent);
+          if (o == null || o == r.opponent) return r;
+          changed = true;
+          return TeamResult(opponent: o, outcome: r.outcome, margin: r.margin, title: r.title, date: r.date);
+        }(),
+    ];
+    if (!changed) return this;
+    return PointsRow(
+      position: position,
+      key: key,
+      shortName: shortName,
+      name: full,
+      logo: logo,
+      matches: matches,
+      won: won,
+      lost: lost,
+      tied: tied,
+      noResult: noResult,
+      points: points,
+      nrr: nrr,
+      marker: marker,
+      form: form,
+      results: res,
+    );
+  }
 
   static PointsRow fromJson(JsonMap t, int position) {
     final key = J.str(t['key']).trim();
@@ -275,7 +326,8 @@ class PointsRow {
     return PointsRow(
       position: position,
       key: key,
-      shortName: J.text(t['shortName']) ?? J.text(t['name']) ?? kNotAvailable,
+      shortName: J.text(t['shortName']) ?? J.text(t['short_name']) ?? J.text(t['name']) ?? kNotAvailable,
+      name: J.text(t['name']) ?? J.text(t['teamName']),
       logo: J.text(t['logo']),
       matches: _count(t['matches']),
       won: _count(t['won']),
@@ -295,6 +347,74 @@ class PointsGroup {
   const PointsGroup(this.name, this.rows);
   final String name;
   final List<PointsRow> rows;
+}
+
+/// Full team names the series hub already has (fixtures `teams.t1/t2`, then
+/// squads), keyed by team key and by provider short name. The points
+/// payload carries only short names ("Sharjah", "Vipers"), so the table
+/// looks the full name up here; no extra request is made.
+class SeriesTeamNames {
+  SeriesTeamNames._(this._byKey, this._byShort, this._squadNames);
+
+  static final empty = SeriesTeamNames._(const {}, const {}, const []);
+
+  factory SeriesTeamNames.from({SeriesFixturesData? fixtures, List<SquadTeam>? squads}) {
+    final byKey = <String, String>{};
+    final byShort = <String, String>{};
+    for (final m in fixtures?.matches ?? const <MatchSummary>[]) {
+      for (final side in const ['t1', 't2']) {
+        final t = J.map(J.at(m.raw, 'teams.$side'));
+        final name = J.text(t['name'])?.trim();
+        if (name == null || name.isEmpty) continue;
+        final k = J.text(t['key'])?.trim().toLowerCase();
+        if (k != null && k.isNotEmpty) byKey[k] ??= name;
+        final sn = (J.text(t['short_name']) ?? J.text(t['shortName']))?.trim().toLowerCase();
+        if (sn != null && sn.isNotEmpty) byShort[sn] ??= name;
+        byShort[name.toLowerCase()] ??= name;
+      }
+    }
+    final squadNames = [
+      for (final s in squads ?? const <SquadTeam>[])
+        if (!RegExp(r'^Team \d+$').hasMatch(s.name)) s.name,
+    ];
+    return SeriesTeamNames._(byKey, byShort, squadNames);
+  }
+
+  final Map<String, String> _byKey, _byShort;
+  final List<String> _squadNames;
+
+  bool get isEmpty => _byKey.isEmpty && _byShort.isEmpty && _squadNames.isEmpty;
+
+  /// Full name for a provider [key] / [short] name, or null when unknown.
+  String? lookup({String? key, String? short}) {
+    final k = key?.trim().toLowerCase() ?? '';
+    if (k.isNotEmpty && _byKey[k] != null) return _byKey[k];
+    final s = short?.trim() ?? '';
+    if (s.isEmpty || s == kNotAvailable) return null;
+    final hit = _byShort[s.toLowerCase()];
+    if (hit != null) return hit;
+    // Squads have no short names: a squad whose name starts with the short
+    // name ("Sharjah" → "Sharjah Warriors"), only when exactly one does.
+    final lower = s.toLowerCase();
+    final starts = _squadNames.where((n) => n.toLowerCase() == lower || n.toLowerCase().startsWith('$lower ')).toList();
+    return starts.length == 1 ? starts.single : null;
+  }
+}
+
+/// [groups] with full team names from [names] (same list when none apply).
+List<PointsGroup> withTeamNames(List<PointsGroup> groups, SeriesTeamNames names) {
+  if (names.isEmpty) return groups;
+  var changed = false;
+  final out = [
+    for (final g in groups)
+      () {
+        final rows = [for (final r in g.rows) r.withNames(names)];
+        if (!rows.indexed.any((e) => !identical(e.$2, g.rows[e.$1]))) return g;
+        changed = true;
+        return PointsGroup(g.name, rows);
+      }(),
+  ];
+  return changed ? out : groups;
 }
 
 /// `data.series.pointsTable`; malformed rows are skipped.

@@ -220,7 +220,7 @@ class _MatchesTabPanelState extends State<MatchesTabPanel> with AutomaticKeepAli
       slivers: [
         SliverPersistentHeader(
           pinned: true,
-          delegate: SeriesHeaderDelegate(title: s.title, count: s.matchCount, scaler: scaler),
+          delegate: SeriesHeaderDelegate(title: s.title, count: s.matchCount, scaler: scaler, palette: context.palette),
         ),
         SliverList.builder(
           itemCount: s.items.length,
@@ -368,12 +368,24 @@ class _MatchesTabPanelState extends State<MatchesTabPanel> with AutomaticKeepAli
   }
 }
 
-/// Sticky series header: series name and match count on the canvas band.
+/// Colours of a sticky section header, from palette tokens only: a subtle
+/// tonal band ([AppPalette.surfaceAlt]) with [AppPalette.ink] title and
+/// [AppPalette.inkMuted] count, the same treatment in light and dark.
+typedef SectionHeaderColors = ({Color background, Color title, Color count, Color divider});
+
+SectionHeaderColors sectionHeaderColors(AppPalette p) => (background: p.surfaceAlt, title: p.ink, count: p.inkMuted, divider: p.hairline);
+
+/// Sticky section header (Matches series groups, Series hub "Live now" /
+/// "Upcoming" / "Results"): name and match count on a subtle tonal band.
 class SeriesHeaderDelegate extends SliverPersistentHeaderDelegate {
-  SeriesHeaderDelegate({required this.title, required this.count, required this.scaler});
+  SeriesHeaderDelegate({required this.title, required this.count, required this.scaler, this.palette});
   final String title;
   final int count;
   final TextScaler scaler;
+
+  /// The caller's palette (so a theme switch always rebuilds the pinned
+  /// header); falls back to the header's own context.
+  final AppPalette? palette;
 
   double get _extent => scaler.scale(14) * 1.3 + 22;
 
@@ -384,17 +396,18 @@ class SeriesHeaderDelegate extends SliverPersistentHeaderDelegate {
 
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
-    final p = context.palette;
+    final c = sectionHeaderColors(palette ?? context.palette);
     return Semantics(
       header: true,
       label: '$title, $count ${count == 1 ? 'match' : 'matches'}',
       excludeSemantics: true,
       child: Container(
+        key: ValueKey('section_header_$title'),
         height: _extent,
         padding: const EdgeInsets.symmetric(horizontal: Spacing.lg),
         decoration: BoxDecoration(
-          color: p.canvas,
-          border: Border(bottom: BorderSide(color: p.hairline)),
+          color: c.background,
+          border: Border(bottom: BorderSide(color: c.divider)),
         ),
         alignment: Alignment.centerLeft,
         child: Row(
@@ -404,13 +417,13 @@ class SeriesHeaderDelegate extends SliverPersistentHeaderDelegate {
                 title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppFont.style(size: 14, weight: FontWeight.w700, color: p.ink, height: 1.3),
+                style: AppFont.style(size: 14, weight: FontWeight.w700, color: c.title, height: 1.3),
               ),
             ),
             const SizedBox(width: Spacing.sm),
             Text(
               '$count',
-              style: AppFont.style(size: 13, weight: FontWeight.w600, color: p.inkMuted, tabularFigures: true, height: 1.3),
+              style: AppFont.style(size: 13, weight: FontWeight.w600, color: c.count, tabularFigures: true, height: 1.3),
             ),
           ],
         ),
@@ -419,7 +432,8 @@ class SeriesHeaderDelegate extends SliverPersistentHeaderDelegate {
   }
 
   @override
-  bool shouldRebuild(SeriesHeaderDelegate old) => old.title != title || old.count != count || old.scaler != scaler;
+  bool shouldRebuild(SeriesHeaderDelegate old) =>
+      old.title != title || old.count != count || old.scaler != scaler || old.palette != palette;
 }
 
 /// First-load skeleton: header bands and flat rows (mirrors the list).
@@ -429,7 +443,7 @@ class MatchesShimmer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    Widget band() => Container(height: 36, color: p.canvas);
+    Widget band() => Container(height: 36, color: sectionHeaderColors(p).background);
     return ListView(
       key: const ValueKey('matches_shimmer'),
       physics: const NeverScrollableScrollPhysics(),

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/edge_fade_scroll.dart';
 import '../../../core/widgets/net_image.dart';
 import '../../../core/widgets/pressable.dart';
 import '../../../core/widgets/shimmer_box.dart';
@@ -292,7 +293,10 @@ class PageSectionTitle extends StatelessWidget {
 }
 
 /// Format-wise career table. The format column stays put while the stat
-/// columns scroll sideways when they do not fit (320 px phones, large text).
+/// columns scroll sideways when they do not fit (320 px phones, large text);
+/// the edge that still has columns fades ([EdgeFadeScroll]) so a clipped
+/// column never looks like the end of the table. Stat columns are sized to
+/// their content, so M / Inn / Runs / HS fit a 360 dp phone at text 1.0.
 class CareerTableView extends StatelessWidget {
   const CareerTableView({
     super.key,
@@ -306,11 +310,11 @@ class CareerTableView extends StatelessWidget {
   final String title;
   final Key? scrollKey;
 
-  static double _baseWidth(String col) => switch (col) {
-    'BBI' => 60,
-    'Runs' || 'Wkts' || 'Econ' => 58,
-    _ => 52,
-  };
+  /// Horizontal padding inside a stat cell (both sides).
+  static const double _cellPad = 6;
+
+  /// Narrowest stat column (a 1-digit "M" still gets a usable tap-free gap).
+  static const double _minCol = 32;
 
   String _spoken() => [
     '$title career',
@@ -358,7 +362,7 @@ class CareerTableView extends StatelessWidget {
       width: w,
       height: h,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Spacing.sm),
+        padding: EdgeInsets.symmetric(horizontal: align == TextAlign.right ? _cellPad : Spacing.sm),
         child: Align(
           alignment: align == TextAlign.right
               ? Alignment.centerRight
@@ -424,8 +428,31 @@ class CareerTableView extends StatelessWidget {
             Expanded(
               child: LayoutBuilder(
                 builder: (context, c) {
+                  double textW(String t, TextStyle st) {
+                    final tp = TextPainter(
+                      text: TextSpan(text: t, style: st),
+                      maxLines: 1,
+                      textDirection: TextDirection.ltr,
+                      textScaler: ts,
+                    )..layout();
+                    final w = tp.width;
+                    tp.dispose();
+                    return w;
+                  }
+
                   final base = [
-                    for (final col in table.columns) ts.scale(_baseWidth(col)),
+                    for (var i = 0; i < table.columns.length; i++)
+                      math.max(
+                        _minCol,
+                        ([
+                                  textW(table.columns[i], headStyle),
+                                  for (final r in table.rows)
+                                    if (i < r.cells.length) textW(r.cells[i], numStyle),
+                                ].fold<double>(0, math.max) +
+                                2 * _cellPad +
+                                2)
+                            .ceilToDouble(),
+                      ),
                   ];
                   final sum = base.fold<double>(0, (a, b) => a + b);
                   // Stretch to fill wide screens; scroll when it does not fit.
@@ -434,9 +461,8 @@ class CareerTableView extends StatelessWidget {
                     for (final w in base) (w * k).floorToDouble(),
                   ];
                   final total = widths.fold<double>(0, (a, b) => a + b);
-                  return SingleChildScrollView(
-                    key: scrollKey,
-                    scrollDirection: Axis.horizontal,
+                  return EdgeFadeScroll(
+                    scrollKey: scrollKey,
                     child: SizedBox(
                       width: total,
                       child: Column(

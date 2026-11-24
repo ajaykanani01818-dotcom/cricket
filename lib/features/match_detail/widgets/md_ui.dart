@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/edge_fade_scroll.dart';
 import '../../../core/widgets/seam_strip.dart';
 import '../logic/commentary_html.dart';
 
@@ -37,6 +38,20 @@ class MdSectionTitle extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Filter chip label: one line, ellipsis only when a long team name would
+/// make the chip wider than [maxWidth].
+class MdChipLabel extends StatelessWidget {
+  const MdChipLabel(this.text, {super.key, this.maxWidth = 240});
+  final String text;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: Text(text, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis),
+      );
 }
 
 /// Muted one-line note ("Partnership runs are derived from fall of wickets").
@@ -78,7 +93,7 @@ class MdTag extends StatelessWidget {
 }
 
 /// One delivery as a bead, same encoding as the Seam strip (never
-/// colour-only): dot = small neutral dot; 1-3 = hairline ring + digit; 4 =
+/// colour-only): dot = neutral pip in a faint ring ([SeamTokens]); 1-3 = hairline ring + digit; 4 =
 /// brandText ring; 6 = solid brand + onBrand digit; W = inverted ink, squarer
 /// corners; extras / unknown = dashed outline + label.
 class BallBead extends StatelessWidget {
@@ -113,9 +128,8 @@ class _BeadPainter extends CustomPainter {
     var text = p.ink;
     switch (ball.kind) {
       case BallKind.dot:
-        canvas.drawCircle(c, r * 0.86, fill..color = p.surface);
-        canvas.drawCircle(c, r * 0.86, stroke..color = p.hairline..strokeWidth = 1);
-        canvas.drawCircle(c, r * 0.22, Paint()..color = p.inkMuted);
+        canvas.drawCircle(c, r * SeamTokens.dotRingFactor, fill..color = p.surface);
+        SeamTokens.paintDot(canvas, c, r, p);
         return;
       case BallKind.runs:
         canvas.drawCircle(c, r * 0.86, fill..color = p.surface);
@@ -227,24 +241,39 @@ class NumRow {
   final VoidCallback? onTap;
 }
 
-/// Batting / bowling style table: a flexible name column and right-aligned
-/// tabular number columns. Column widths are measured with the current text
-/// scale; when they no longer fit (narrow phones, large text) the table
-/// scrolls horizontally instead of squeezing or overflowing.
+/// Batting / bowling style table: a flexible name column (wraps to two
+/// lines) and right-aligned tabular number columns sized to their widest
+/// value. Fits a 360 dp phone (328 dp content) at text scale 1.0 and 1.15
+/// without sideways scrolling: the name column gives way first. Only when
+/// the numbers alone no longer leave room for names (text scale >=
+/// [scrollFallbackScale], or very narrow widths) does the table scroll
+/// sideways, with a fade on the edge that has more columns.
 class NumTable extends StatelessWidget {
-  const NumTable({super.key, required this.nameHeader, required this.columns, required this.rows, this.minNameWidth = 128});
+  const NumTable({super.key, required this.nameHeader, required this.columns, required this.rows, this.minNameWidth = 96});
   final String nameHeader;
   final List<String> columns;
   final List<NumRow> rows;
+
+  /// Preferred minimum name column width at text scale 1.0.
   final double minNameWidth;
 
   static const double _hPad = Spacing.sm;
+
+  /// Horizontal gap inside each number column (left of the value).
+  static const double colGap = Spacing.sm;
+
+  /// Below this text scale the table never scrolls sideways.
+  static const double scrollFallbackScale = 1.3;
+
+  /// Smallest name column (at scale 1.0) before falling back to scrolling.
+  static const double _minNameFloor = 72;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final scaler = MediaQuery.textScalerOf(context);
-    final numStyle = AppFont.style(size: 14, weight: FontWeight.w500, color: p.ink, tabularFigures: true, height: 1.25);
+    final scale = scaler.scale(14) / 14;
+    final numStyle = AppFont.style(size: 13, weight: FontWeight.w500, color: p.ink, tabularFigures: true, height: 1.25);
     final headStyle = AppFont.style(size: 12, weight: FontWeight.w600, color: p.inkMuted, height: 1.25);
     double measure(String s, TextStyle st) {
       final tp = TextPainter(text: TextSpan(text: s, style: st), textDirection: TextDirection.ltr, textScaler: scaler, maxLines: 1)
@@ -254,20 +283,21 @@ class NumTable extends StatelessWidget {
       return w;
     }
 
+    final strong = AppFont.withWeight(numStyle, FontWeight.w800);
     final widths = <double>[
       for (var i = 0; i < columns.length; i++)
         math.max(
-          36,
+          24 * scale,
           [
             measure(columns[i], headStyle),
             for (final r in rows)
-              if (i < r.values.length) measure(r.values[i], AppFont.withWeight(numStyle, FontWeight.w800)),
+              if (i < r.values.length) measure(r.values[i], strong),
           ].fold<double>(0, math.max) +
-              Spacing.md,
-        ),
+              colGap,
+        ).ceilToDouble(),
     ];
-    final nameMin = minNameWidth * scaler.scale(14) / 14;
-    final needed = nameMin + widths.fold<double>(0, (a, b) => a + b) + _hPad * 2;
+    final numbers = widths.fold<double>(0, (a, b) => a + b) + _hPad * 2;
+    final needed = minNameWidth * scale + numbers;
 
     Widget table(double width) {
       Widget cells(List<Widget> named, List<String> vals, TextStyle Function(int) st) => Row(
@@ -277,7 +307,7 @@ class NumTable extends StatelessWidget {
               for (var i = 0; i < widths.length; i++)
                 SizedBox(
                   width: widths[i],
-                  child: Text(i < vals.length ? vals[i] : '', textAlign: TextAlign.right, maxLines: 1, style: st(i)),
+                  child: Text(i < vals.length ? vals[i] : '', textAlign: TextAlign.right, maxLines: 1, softWrap: false, style: st(i)),
                 ),
             ],
           );
@@ -289,7 +319,7 @@ class NumTable extends StatelessWidget {
             Container(
               color: p.surfaceAlt,
               padding: const EdgeInsets.symmetric(horizontal: _hPad, vertical: Spacing.xs + 2),
-              child: cells([Text(nameHeader, style: headStyle, maxLines: 1)], columns, (_) => headStyle),
+              child: cells([Text(nameHeader, style: headStyle, maxLines: 1, overflow: TextOverflow.ellipsis)], columns, (_) => headStyle),
             ),
             for (var r = 0; r < rows.length; r++)
               _row(context, rows[r], r == 0, cells, numStyle),
@@ -299,11 +329,12 @@ class NumTable extends StatelessWidget {
     }
 
     return LayoutBuilder(builder: (context, c) {
-      if (!c.hasBoundedWidth || c.maxWidth >= needed) return table(c.hasBoundedWidth ? c.maxWidth : needed);
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        primary: false,
-        child: table(needed),
+      if (!c.hasBoundedWidth) return table(needed);
+      final fitsNames = c.maxWidth - numbers >= _minNameFloor * scale;
+      if (c.maxWidth >= needed || (scale < scrollFallbackScale && fitsNames)) return table(c.maxWidth);
+      return EdgeFadeScroll(
+        key: const ValueKey('num_table_scroll'),
+        child: table(math.max(needed, c.maxWidth)),
       );
     });
   }
@@ -323,14 +354,19 @@ class NumTable extends StatelessWidget {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           ?row.leading,
-          Text(row.name, style: AppFont.style(size: 14, weight: FontWeight.w600, color: p.ink, height: 1.3)),
+          Text(
+            row.name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: AppFont.style(size: 14, weight: FontWeight.w600, color: p.ink, height: 1.3),
+          ),
           ...row.tags,
         ],
       ),
       if (row.detail != null && row.detail!.isNotEmpty)
         Padding(
-          padding: const EdgeInsets.only(top: 2, right: Spacing.sm),
-          child: Text(row.detail!, style: AppFont.style(size: 13, weight: FontWeight.w400, color: p.inkMuted, height: 1.3)),
+          padding: const EdgeInsets.only(top: 2, right: Spacing.xs),
+          child: Text(row.detail!, style: AppFont.style(size: 12, weight: FontWeight.w400, color: p.inkMuted, height: 1.3)),
         ),
     ];
     Widget child = Container(

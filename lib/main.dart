@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'app.dart';
 import 'core/network/network_status.dart';
@@ -13,22 +14,41 @@ import 'features/startup/startup_video.dart';
 const bool _kIntro = bool.fromEnvironment('STARTUP_INTRO', defaultValue: true);
 
 Future<void> main() async {
+  IntroLog.sinceMain.start();
   WidgetsFlutterBinding.ensureInitialized();
   final intro = _introEnabled();
-  if (intro) StartupVideoIntro.preload();
+  // Full intro only on the first cold start of the day ([introPolicy]); the
+  // video decoder is spun up only then, as soon as prefs are read.
+  final launch = intro
+      ? introPolicy.resolveLaunch().then((l) {
+          if (l == IntroLaunch.full) StartupVideoIntro.preload();
+          return l;
+        })
+      : Future.value(IntroLaunch.skipped);
   // Theme choice is read before the first frame so the app never flashes
-  // the wrong theme; it also styles the status and navigation bars. The
-  // intro's mark is decoded meanwhile (≤300 ms) so the first Flutter frame
-  // matches the native splash exactly.
-  await Future.wait([
-    ThemeController.instance.load(),
+  // the wrong theme. The intro's mark is decoded meanwhile (≤300 ms) so the
+  // first Flutter frame matches the native splash exactly.
+  final results = await Future.wait<Object?>([
+    launch,
+    // load() styles the bars for the app (orange nav bar). Put the splash
+    // colours back in the same event-loop turn (both platform messages are
+    // handled before the next vsync), so the native splash never shows an
+    // orange strip; AppShell's AnnotatedRegion applies the orange bar once
+    // Home is drawn.
+    ThemeController.instance.load().then(
+      (_) => SystemChrome.setSystemUIOverlayStyle(kSplashOverlayStyle),
+    ),
     NetworkStatus.instance.start(),
     if (intro) IntroAssets.warmUp(),
   ]);
   // Warm DNS/TLS to the API while the intro plays (result ignored).
   MatchService.instance.getLiveMatches().then((_) {}, onError: (_) {});
   runApp(
-    CrickbexApp(showIntro: intro, introFreezeAt: intro ? _introFreeze() : null),
+    CrickbexApp(
+      showIntro: intro,
+      introLaunch: results.first! as IntroLaunch,
+      introFreezeAt: intro ? _introFreeze() : null,
+    ),
   );
   // Ads start once the app is running (never blocking first paint).
   WidgetsBinding.instance.addPostFrameCallback(

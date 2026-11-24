@@ -1,6 +1,7 @@
 // Full app (CrickbexApp + real router/Home) with the cold-start intro.
 import 'package:crickbex/app.dart';
 import 'package:crickbex/features/home/home_screen.dart';
+import 'package:crickbex/features/startup/startup_screens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,13 +10,19 @@ import '../common/helpers.dart';
 
 const _intro = ValueKey('startup_intro');
 
-Future<FakeApi> _pumpApp(WidgetTester tester, {bool intro = true}) async {
+Future<FakeApi> _pumpApp(
+  WidgetTester tester, {
+  bool intro = true,
+  IntroLaunch launch = IntroLaunch.full,
+}) async {
   SharedPreferences.setMockInitialValues({});
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final api = FakeApi(defaultRoutes())..install();
-  await tester.pumpWidget(CrickbexApp(requireEnv: false, showIntro: intro));
+  await tester.pumpWidget(
+    CrickbexApp(requireEnv: false, showIntro: intro, introLaunch: launch),
+  );
   return api;
 }
 
@@ -89,6 +96,22 @@ void main() {
     await tester.pump();
     expect(find.byKey(_intro), findsNothing);
     expect(_homePainted(tester), isTrue);
+    await _unmount(tester);
+  });
+
+  testWidgets('later cold start the same day: splash fades into Home ≤250 ms', (
+    tester,
+  ) async {
+    final api = await _pumpApp(tester, launch: IntroLaunch.skipped);
+    expect(find.byKey(_intro), findsNothing);
+    expect(find.byKey(const ValueKey('startup_quick')), findsOneWidget);
+    expect(find.byType(HomeScreen), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(api.count('/match/recent'), 1, reason: 'requests from frame 0');
+    await _run(tester, const Duration(milliseconds: 250));
+    expect(find.byKey(const ValueKey('startup_quick')), findsNothing);
+    expect(_homePainted(tester), isTrue);
+    expect(tester.takeException(), isNull);
     await _unmount(tester);
   });
 }

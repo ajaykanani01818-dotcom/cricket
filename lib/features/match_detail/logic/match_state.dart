@@ -12,6 +12,7 @@ library;
 
 import '../../../core/api/json.dart';
 import '../../../core/utils/chase_summary.dart' show inferMaxOversFromFormat, oversToLegalBallsCompleted;
+import '../../common/over_number.dart';
 import '../tabs/tab_scorecard_parse.dart';
 import 'commentary_html.dart';
 import 'match_detail_logic.dart';
@@ -248,6 +249,18 @@ List<InningsScore> buildInnings({
 }) {
   ParsedScore? liveOf(TeamSide s) => _scoreFromStats(J.at(live?.score, 'teams.${s == TeamSide.team1 ? 'team1' : 'team2'}.inningsStats'));
   ParsedScore? apiOf(TeamSide s) => parseScoreString(s == TeamSide.team1 ? match.t1.score : match.t2.score);
+  // Limited overs: a team score is that side's only innings, so the detail
+  // score can stand in when live / the scorecard lag behind it (the Match
+  // Centre never steps back from what the card showed).
+  final limited = !isTestFormat(match.format);
+  bool ahead(ParsedScore a, int runs, int? legal) =>
+      a.runs >= runs && a.legalBallsOrZero > (legal ?? 0);
+  ParsedScore? freshest(TeamSide s) {
+    final l = liveOf(s), a = apiOf(s);
+    if (l == null) return a;
+    if (limited && a != null && ahead(a, l.runs, l.legalBallsOrZero)) return a;
+    return l;
+  }
 
   final out = <InningsScore>[];
   int nextNumber(TeamSide s) => out.where((i) => i.side == s).length + 1;
@@ -275,6 +288,11 @@ List<InningsScore> buildInnings({
       if (l != null && l.runs >= last.runs && (l.runs != last.runs || l.wickets != last.wickets || l.overs != last.overs)) {
         out[out.length - 1] = InningsScore(side: last.side, number: last.number, runs: l.runs, wickets: l.wickets, overs: l.overs);
       }
+      final cur = out.last;
+      final api = apiOf(cur.side);
+      if (limited && api != null && out.where((i) => i.side == cur.side).length == 1 && ahead(api, cur.runs, cur.legalBalls)) {
+        out[out.length - 1] = InningsScore(side: cur.side, number: cur.number, runs: api.runs, wickets: api.wickets, overs: api.overs);
+      }
       // A new innings the scorecard has not caught up with yet (limited
       // overs: the other side has live stats but no innings).
       final other = last.side == TeamSide.team1 ? TeamSide.team2 : TeamSide.team1;
@@ -291,15 +309,15 @@ List<InningsScore> buildInnings({
   for (final key in order) {
     final side = sideOfInningsKey(key);
     if (side == null || seen.contains(side)) continue; // second innings of a side can't be split
-    final s = liveOf(side) ?? apiOf(side);
+    final s = freshest(side);
     if (s == null) continue;
     seen.add(side);
     out.add(InningsScore(side: side, number: 1, runs: s.runs, wickets: s.wickets, overs: s.overs));
   }
   if (out.isEmpty && order.isEmpty) {
     // No order at all: only safe when exactly one side has a score.
-    final a = liveOf(TeamSide.team1) ?? apiOf(TeamSide.team1);
-    final b = liveOf(TeamSide.team2) ?? apiOf(TeamSide.team2);
+    final a = freshest(TeamSide.team1);
+    final b = freshest(TeamSide.team2);
     if (a != null && b == null) out.add(InningsScore(side: TeamSide.team1, number: 1, runs: a.runs, wickets: a.wickets, overs: a.overs));
     if (b != null && a == null) out.add(InningsScore(side: TeamSide.team2, number: 1, runs: b.runs, wickets: b.wickets, overs: b.overs));
   }
@@ -643,7 +661,7 @@ List<OverView> buildOverViews({required MatchDetailVM match, LiveVM? live, int m
     final labels = osb.isNotEmpty ? osb.map((e) => J.str(e).trim()).where((e) => e.isNotEmpty).toList() : same.reversed.map((b) => J.str(b['value']).trim()).toList();
     out.add(OverView(
       key: '$inn:$over',
-      overNumber: summary?.overNumber ?? (over != null ? over + 1 : null),
+      overNumber: resolveOverNumber(summaryOverNumber: summary?.overNumber, providerIndex: over),
       labels: labels,
       runs: summary?.runs ?? _exactRuns(labels),
       bowler: summary?.bowlerLine?.replaceAll(RegExp(r' [\d.]+-\d+-\d+-\d+$'), ''),
@@ -661,7 +679,10 @@ List<OverView> buildOverViews({required MatchDetailVM match, LiveVM? live, int m
     final ballOver = balls.isEmpty ? null : J.integer(balls.first['overNumber']);
     out.add(OverView(
       key: 'detail:${co.titleOverNumber}',
-      overNumber: summary?.overNumber ?? (ballOver != null ? ballOver + 1 : co.titleOverNumber),
+      overNumber: resolveOverNumber(
+        summaryOverNumber: summary?.overNumber,
+        providerIndex: ballOver ?? J.integer(J.at(match.raw, 'currentOver.overNumber')),
+      ),
       labels: ordered,
       runs: summary?.runs ?? _exactRuns(ordered),
       bowler: summary?.bowlerLine?.replaceAll(RegExp(r' [\d.]+-\d+-\d+-\d+$'), ''),

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/router/app_nav.dart';
@@ -47,10 +48,34 @@ Future<List<RankingRowItem>> loadRankings(
 /// Rapid toggling: the selection applies at once, the request fires after
 /// [switchDelay] (only the last selection is fetched), identical in-flight
 /// requests are shared and responses for an older selection are ignored.
+///
+/// The format can be preselected with [initialFormat] or, when the screen is
+/// built by the router, the `format` query parameter
+/// (`/discover/rankings?format=ODI`, see [locationFor]).
 class RankingScreen extends StatefulWidget {
-  const RankingScreen({super.key});
+  const RankingScreen({super.key, this.initialFormat});
 
   static const switchDelay = Duration(milliseconds: 120);
+
+  /// 'TEST' | 'ODI' | 'T20' (case-insensitive); anything else is ignored.
+  final String? initialFormat;
+
+  /// Query parameter that preselects the format.
+  static const formatParam = 'format';
+
+  /// The Rankings location, optionally opened on [format].
+  static String locationFor(String? format) {
+    final f = normalizeFormat(format);
+    return f == null
+        ? DiscoverSection.rankings.path
+        : '${DiscoverSection.rankings.path}?$formatParam=$f';
+  }
+
+  /// [raw] as one of [kFormatOptions]' codes, or null.
+  static String? normalizeFormat(String? raw) {
+    final f = raw?.trim().toUpperCase();
+    return kFormatOptions.any((o) => o.$1 == f) ? f : null;
+  }
 
   @override
   State<RankingScreen> createState() => _RankingScreenState();
@@ -78,10 +103,54 @@ class _RankingScreenState extends State<RankingScreen> {
 
   bool get _searching => !_kind.isTeam && _query.trim().isNotEmpty;
 
+  bool _started = false;
+  String? _routeFormat;
+
   @override
   void initState() {
     super.initState();
-    _load();
+    final f = RankingScreen.normalizeFormat(widget.initialFormat);
+    if (f != null) _format = f;
+  }
+
+  /// `format` query parameter of the page's route, or null (no router, or
+  /// not set).
+  String? _queryFormat() {
+    try {
+      return RankingScreen.normalizeFormat(
+        GoRouterState.of(
+          context,
+        ).uri.queryParameters[RankingScreen.formatParam],
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final q = widget.initialFormat == null ? _queryFormat() : null;
+    if (!_started) {
+      _started = true;
+      _routeFormat = q;
+      if (q != null) _format = q;
+      _load();
+    } else if (q != null && q != _routeFormat) {
+      // Re-opened from the hub on another format while this page is alive.
+      _routeFormat = q;
+      if (q != _format) {
+        // Already rebuilding: no setState needed here.
+        _format = q;
+        _loading = true;
+        _error = null;
+        _gen++;
+        _switchTimer?.cancel();
+        _switchTimer = Timer(RankingScreen.switchDelay, () {
+          if (mounted) _load();
+        });
+      }
+    }
   }
 
   @override

@@ -24,8 +24,8 @@ void main() {
     expect(find.text('South Africa'), findsOneWidget);
     expect(find.text('287/4'), findsOneWidget);
     expect(find.text('62.0 ov'), findsOneWidget);
-    expect(find.text('BAN 1st'), findsOneWidget);
-    expect(find.text('RSA 1st'), findsOneWidget);
+    expect(find.text('Bangladesh 1st inns'), findsOneWidget);
+    expect(find.text('South Africa 1st inns'), findsOneWidget);
     expect(find.text('Aiden Markram'), findsWidgets);
     expect(find.byKey(const ValueKey('scorecard_yet_to_bat')), findsOneWidget);
     expect(find.textContaining('Wiaan Mulder'), findsOneWidget);

@@ -265,7 +265,9 @@ void main() {
       await tester.drag(mainScrollable, const Offset(0, -700));
       await settle(tester, 3);
       expect(find.byKey(const ValueKey('match_detail_collapsed_bar')), findsOneWidget);
-      expect(textOf(tester, 'match_detail_collapsed_score'), 'RSA 287/4 (62.0)');
+      // Same naming rule as the header: the full team name, never short_name.
+      expect(textOf(tester, 'match_detail_collapsed_name'), 'South Africa');
+      expect(textOf(tester, 'match_detail_collapsed_score'), '287/4 (62.0)');
       expect(find.byKey(const ValueKey('match_detail_collapsed_last_ball')), findsOneWidget);
       // Tabs stay reachable while collapsed.
       expect(find.byKey(const ValueKey('match_detail_tab_scorecard')).hitTestable(), findsOneWidget);

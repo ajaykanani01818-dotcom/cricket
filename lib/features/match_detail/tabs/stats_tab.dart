@@ -8,6 +8,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/async_value.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/shimmer_box.dart';
+import '../logic/match_detail_logic.dart';
+import '../logic/team_names.dart';
 import '../widgets/md_ui.dart';
 import 'tab_common.dart';
 import 'tab_scorecard_parse.dart';
@@ -21,7 +23,7 @@ import 'tab_stats_parse.dart';
 /// worm (cumulative runs) chart: two measures, two charts, one axis each.
 /// Every chart has a text equivalent underneath (PRD §13).
 class MatchStatsTab extends StatefulWidget {
-  const MatchStatsTab({super.key, required this.matchId, required this.isLive, this.service, this.scorecard});
+  const MatchStatsTab({super.key, required this.matchId, required this.isLive, this.service, this.scorecard, this.teams = const []});
   final String matchId;
   final bool isLive;
   final MatchService? service;
@@ -29,13 +31,17 @@ class MatchStatsTab extends StatefulWidget {
   /// For wicket marks (fall of wickets) and innings order.
   final ScorecardView? scorecard;
 
+  /// Match teams (header), so innings carry the same full names.
+  final List<TeamVM> teams;
+
   @override
   State<MatchStatsTab> createState() => _MatchStatsTabState();
 }
 
 /// Fetches the three stats endpoints. When ALL three fail, the first error
 /// is rethrown so the tab shows an error + retry instead of an empty page.
-Future<StatsView> loadMatchStats(MatchService service, String matchId, {List<String> order = const []}) async {
+Future<StatsView> loadMatchStats(MatchService service, String matchId,
+    {List<String> order = const [], TeamNames names = const TeamNames()}) async {
   Object? firstError;
   Future<dynamic> safe(Future<ApiResponse> f) async {
     try {
@@ -53,7 +59,7 @@ Future<StatsView> loadMatchStats(MatchService service, String matchId, {List<Str
   ]);
   final err = firstError;
   if (err != null && results.every((r) => r == null)) throw err;
-  return parseStats(analytics: results[0], scoringRate: results[1], boundaries: results[2], order: order);
+  return parseStats(analytics: results[0], scoringRate: results[1], boundaries: results[2], order: order, names: names);
 }
 
 class _MatchStatsTabState extends State<MatchStatsTab> with LiveTabPolling {
@@ -74,6 +80,7 @@ class _MatchStatsTabState extends State<MatchStatsTab> with LiveTabPolling {
         widget.service ?? MatchService.instance,
         matchId,
         order: widget.scorecard?.inningsOrder ?? const [],
+        names: TeamNames(widget.teams),
       );
       final prev = l.data;
       return prev != null && prev == next ? prev : next;
@@ -200,7 +207,7 @@ class _StatsBody extends StatelessWidget {
                     padding: const EdgeInsets.only(right: Spacing.sm),
                     child: ChoiceChip(
                       key: ValueKey('stats_innings_$i'),
-                      label: Text(view.innings[i].shortLabel),
+                      label: MdChipLabel(view.innings[i].shortLabel),
                       selected: i == selected,
                       onSelected: (_) => onSelect(i),
                       showCheckmark: false,
@@ -526,9 +533,15 @@ class EconomyBars extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Row(children: [
                   Expanded(child: Text(b.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppFont.style(size: 14, weight: FontWeight.w600, color: p.ink))),
-                  Text(
-                    '${b.economy.toStringAsFixed(2)}${b.overs != null ? '  ${b.overs} ov' : ''}',
-                    style: AppFont.style(size: 13, color: p.inkMuted, tabularFigures: true),
+                  const SizedBox(width: Spacing.sm),
+                  // Large text: the figures wrap under each other instead of
+                  // pushing past the edge.
+                  Flexible(
+                    child: Text(
+                      '${b.economy.toStringAsFixed(2)}${b.overs != null ? '  ${b.overs} ov' : ''}',
+                      textAlign: TextAlign.right,
+                      style: AppFont.style(size: 13, color: p.inkMuted, tabularFigures: true),
+                    ),
                   ),
                 ]),
                 const SizedBox(height: 4),

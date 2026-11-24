@@ -13,9 +13,11 @@ import '../../core/services/cricket_services.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/seam_strip.dart';
 import '../ads/ads.dart';
+import '../common/match_seed.dart';
 import '../review/review.dart';
 import 'logic/commentary_controller.dart';
 import 'logic/live_poller.dart';
+import 'logic/match_freshness.dart';
 import 'logic/match_detail_logic.dart';
 import 'logic/match_state.dart';
 import 'tabs/commentary_tab.dart';
@@ -110,6 +112,14 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
   Future<void>? _detailReq;
   int _gen = 0; // bumps when matchId changes: drops stale responses
 
+  /// Card/list payload the user tapped (see [MatchSeeds]): shown at once and
+  /// used as a floor for the scores until `/match/:id` catches up with it.
+  JsonMap? _seed;
+
+  /// False until the first `/match/:id` response was applied (a seeded
+  /// header must still run [_onMatchChanged] once).
+  bool _detailApplied = false;
+
   // live
   LiveVM? _live;
   bool _loadingLive = false;
@@ -173,7 +183,24 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
         Poller(interval: widget.backgroundScorecardInterval, visibility: _visibility, task: () => _fetchScorecard(silent: true));
     _upcomingPoller = Poller(interval: widget.upcomingPollInterval, visibility: _visibility, task: () => _fetchDetail(showLoading: false));
     _scroll.addListener(_onScroll);
-    if (widget.matchId.trim().isNotEmpty) _fetchDetail(showLoading: true);
+    _open();
+  }
+
+  /// First load: seed the header from the tapped card when it is in play
+  /// (and fetch live at once, not after the detail round trip), then load
+  /// the detail.
+  void _open() {
+    if (widget.matchId.trim().isEmpty) return;
+    final seed = MatchSeeds.take(widget.matchId);
+    final seeded = seed == null ? null : MatchDetailVM.fromJson(seed);
+    if (seed != null && seeded != null && seeded.matchStatus.inPlay) {
+      _seed = seed;
+      _match = seeded;
+      _loading = false;
+      _liveRequested = true;
+      _fetchLive(silent: true);
+    }
+    _fetchDetail(showLoading: _match == null);
   }
 
   @override
@@ -194,6 +221,9 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
       _commentary = null;
       _detailReq = _liveReq = _scorecardReq = null;
       _match = null;
+      _seed = null;
+      _detailApplied = false;
+      _loading = true;
       _live = null;
       _liveRequested = false;
       _lastBattingPair = const [];
@@ -214,7 +244,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
       _visited
         ..clear()
         ..add(MatchTab.summary);
-      if (widget.matchId.trim().isNotEmpty) _fetchDetail(showLoading: true);
+      _open();
     }
   }
 
@@ -258,9 +288,17 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
       final res = await _matches.getMatchById(widget.matchId);
       if (!mounted || gen != _gen) return;
       if (res.data is! Map || res.dataMap.isEmpty) throw const ApiException(-1, 'Match details are not available');
-      final next = MatchDetailVM.fromJson(res.dataMap);
+      var data = res.dataMap;
+      final seed = _seed;
+      if (seed != null) {
+        final merged = freshestMatchPayload(data, seed);
+        if (identical(merged, data)) _seed = null; // the detail caught up
+        data = merged;
+      }
+      final next = MatchDetailVM.fromJson(data);
       final prev = _match;
-      if (!showLoading && prev != null && prev.fingerprint == next.fingerprint) return;
+      if (_detailApplied && !showLoading && prev != null && prev.fingerprint == next.fingerprint) return;
+      _detailApplied = true;
       setState(() {
         _match = next;
         _error = null;
@@ -269,7 +307,14 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
     } catch (e) {
       if (!mounted || gen != _gen) return;
       // A failed background poll keeps the data on screen.
-      if (showLoading || _match == null) setState(() => _error = friendlyError(e));
+      if (showLoading || _match == null) {
+        setState(() => _error = friendlyError(e));
+      } else if (!_detailApplied) {
+        // Seeded header, first detail failed: start the pollers anyway so
+        // the detail is retried and live keeps flowing.
+        _detailApplied = true;
+        _onMatchChanged(null, _match!);
+      }
     } finally {
       if (showLoading && mounted && gen == _gen) setState(() => _loading = false);
     }
@@ -568,7 +613,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
       scorecardMaxOvers: _scView?.maxOvers,
       teamLabel: (s) {
         final t = s == TeamSide.team1 ? m.t1 : m.t2;
-        return t.name.length <= 16 ? t.name : t.code;
+        return t.displayName;
       },
     );
     _overs = m.matchStatus.inPlay ? buildOverViews(match: m, live: _live) : const [];
@@ -730,7 +775,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                   const ListNativeAd(placement: 'match_detail'),
                 ]),
               ),
-            if (_tab == MatchTab.commentary && _commentary != null) MatchCommentaryTabSliver(controller: _commentary!),
+            if (_tab == MatchTab.commentary && _commentary != null) MatchCommentaryTabSliver(controller: _commentary!, teams: [m.t1, m.t2]),
             keepAlive(
               MatchTab.scorecard,
               _RewardGated(
@@ -742,10 +787,10 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                   title: 'Unlock the full scorecard',
                   subtext: 'Watch one short ad to see every innings, bowling figures and the fall of wickets.',
                 ),
-                child: MatchScorecardTab(scorecard: _scorecard, loading: _loadingScorecard),
+                child: MatchScorecardTab(scorecard: _scorecard, loading: _loadingScorecard, teams: [m.t1, m.t2]),
               ),
             ),
-            keepAlive(MatchTab.stats, MatchStatsTab(matchId: widget.matchId, isLive: inPlay, service: _matches, scorecard: _scView)),
+            keepAlive(MatchTab.stats, MatchStatsTab(matchId: widget.matchId, isLive: inPlay, service: _matches, scorecard: _scView, teams: [m.t1, m.t2])),
             keepAlive(
               MatchTab.info,
               MatchInfoTab(match: m, situation: situation, lineups: lineups, onSeriesTap: _seriesTap(m)),

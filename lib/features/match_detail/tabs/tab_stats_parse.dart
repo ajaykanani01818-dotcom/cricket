@@ -1,4 +1,5 @@
 import '../../../core/api/json.dart';
+import '../logic/team_names.dart';
 
 /// View-model for the Stats tab, built from the `data` objects of
 /// /match/:id/analytics, /match/:id/scoring-rate and /match/:id/boundaries
@@ -18,6 +19,7 @@ class InningsStatsVM {
   const InningsStatsVM({
     required this.key,
     required this.teamCode,
+    String? teamName,
     required this.number,
     this.overRuns = const [],
     this.dotBalls,
@@ -30,11 +32,16 @@ class InningsStatsVM {
     this.sixes,
     this.boundaries,
     this.bowling = const [],
-  });
+  }) : teamName = teamName ?? teamCode;
 
   /// Innings key, e.g. "t1_1".
   final String key;
+
+  /// Provider short name (data); not shown — see [teamName].
   final String teamCode;
+
+  /// Full team name (the Match Centre naming rule, [TeamNames]).
+  final String teamName;
 
   /// 1-based innings number for the team.
   final int number;
@@ -49,15 +56,17 @@ class InningsStatsVM {
   final int? fours, sixes, boundaries;
   final List<BowlerEconomy> bowling;
 
-  String get label => '$teamCode ${_ordinal(number)} innings';
-  String get shortLabel => '$teamCode ${_ordinal(number)}';
+  /// "Bangladesh 1st innings" (section titles, semantics).
+  String get label => '$teamName ${ordinal(number)} innings';
+
+  /// "Bangladesh 1st inns" (chips, table rows).
+  String get shortLabel => inningsChip(teamName, number);
 
   String get signature =>
-      '$key|$teamCode|${overRuns.join(',')}|$dotBalls|$totalBalls|$dotPercent|$runRate|$runs|$overs|$fours|$sixes|$boundaries|'
+      '$key|$teamCode|$teamName|${overRuns.join(',')}|$dotBalls|$totalBalls|$dotPercent|$runRate|$runs|$overs|$fours|$sixes|$boundaries|'
       '${bowling.map((b) => '${b.name}:${b.economy}:${b.overs}:${b.wickets}').join(',')}';
 }
 
-String _ordinal(int n) => switch (n) { 1 => '1st', 2 => '2nd', 3 => '3rd', _ => '${n}th' };
 
 class StatsView {
   const StatsView({required this.innings});
@@ -83,32 +92,50 @@ int? _int(dynamic v) => _num(v)?.round();
 
 /// [order] = innings order keys (e.g. scorecard `inningsOrder`) used to
 /// sort; keys not in it go last.
-StatsView parseStats({dynamic analytics, dynamic scoringRate, dynamic boundaries, List<String> order = const []}) {
+///
+/// [names] maps each side onto the match header's full team name.
+StatsView parseStats({
+  dynamic analytics,
+  dynamic scoringRate,
+  dynamic boundaries,
+  List<String> order = const [],
+  TeamNames names = const TeamNames(),
+}) {
   final byKey = <String, Map<String, dynamic>>{};
   final codes = <String, String>{};
+  final fullNames = <String, String>{};
 
   void team(String teamKey, String fallbackCode) {
     final a = J.map(J.at(analytics, 'teams.$teamKey'));
     final s = J.map(J.at(scoringRate, 'teams.$teamKey'));
     final b = J.map(J.at(boundaries, 'teams.$teamKey'));
     final code = J.text(a['shortName']) ?? J.text(s['shortName']) ?? J.text(b['shortName']) ?? J.text(a['name']) ?? fallbackCode;
+    final full = names.resolve(
+      name: J.text(a['name']) ?? J.text(s['name']) ?? J.text(b['name']),
+      short: J.text(a['shortName']) ?? J.text(s['shortName']) ?? J.text(b['shortName']),
+      key: J.text(a['key']) ?? J.text(s['key']) ?? J.text(b['key']),
+      fallback: code,
+    );
     for (final inn in J.maps(a['innings'])) {
       final k = J.text(inn['inningsIndex']);
       if (k == null) continue;
       (byKey[k] ??= {})['a'] = inn;
       codes[k] = code;
+      fullNames[k] = full;
     }
     final sInn = J.map(s['innings']);
     for (final e in sInn.entries) {
       if (e.value is! Map) continue;
       (byKey[e.key] ??= {})['s'] = J.map(e.value);
       codes[e.key] = code;
+      fullNames[e.key] = full;
     }
     final bInn = J.map(b['innings']);
     for (final e in bInn.entries) {
       if (e.value is! Map) continue;
       (byKey[e.key] ??= {})['b'] = J.map(e.value);
       codes[e.key] = code;
+      fullNames[e.key] = full;
     }
   }
 
@@ -160,6 +187,7 @@ StatsView parseStats({dynamic analytics, dynamic scoringRate, dynamic boundaries
     out.add(InningsStatsVM(
       key: k,
       teamCode: codes[k] ?? k,
+      teamName: fullNames[k],
       number: int.tryParse(k.split('_').last) ?? 1,
       overRuns: runs,
       dotBalls: _int(a?['dotBalls']),

@@ -212,12 +212,12 @@ void main() {
       );
       expect(v.innings.map((i) => i.key), ['t2_1', 't1_1']);
       final ban = v.innings.first, rsa = v.innings.last;
-      expect(ban.label, 'BAN 1st innings');
+      expect(ban.label, 'Bangladesh 1st innings');
       expect(ban.runRate, 3.95);
       expect(ban.boundaries, 52);
       expect(ban.dotPercent, 66.45);
       expect(ban.overRuns, hasLength(102));
-      expect(rsa.shortLabel, 'RSA 1st');
+      expect(rsa.shortLabel, 'South Africa 1st inns');
       expect(rsa.fours, 36);
       expect(rsa.sixes, 1);
       expect(rsa.dotBalls, 232);

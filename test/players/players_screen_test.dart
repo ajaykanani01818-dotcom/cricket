@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:crickbex/core/api/json.dart';
 import 'package:crickbex/features/players/players_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -118,11 +119,73 @@ void main() {
       expect(find.text('Virat Kohli'), findsOneWidget);
       // Rows the server sent that do not match are dropped.
       expect(find.text('Someone Else'), findsNothing);
-      expect(find.text('India'), findsWidgets);
+      // The server row is merged with the loaded India list row of the same
+      // player (role, age, ICC rank), so the second line has more than the
+      // country.
+      expect(find.textContaining('India'), findsWidgets);
+      expect(find.text('#1 ODI'), findsOneWidget);
 
       await t.tap(find.text('Virat Kohli'));
       await t.pumpAndSettle();
       expect(find.text('detail:virat_kohli:Virat Kohli'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    '"kohli" (device order: Asmita … Virat last) lists Virat Kohli first',
+    (t) async {
+      t.view.physicalSize = const Size(400, 1600);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      JsonMap row(String key, String name, String country, [JsonMap? x]) => {
+        '_id': 'id_$key',
+        'key': key,
+        'name': name,
+        'country': country,
+        ...?x,
+      };
+      FakeApi((r) {
+        if (r.url.path == '/players/trending' &&
+            r.url.queryParameters['search'] != null) {
+          return jsonRes({
+            'data': [
+              row('asmita_kohli', 'Asmita Kohli', 'Germany'),
+              row('abir_kohli', 'Abir Kohli', 'India'),
+              row('aryaveer_kohli', 'Aryaveer Kohli', 'India'),
+              row('parth_kohli', 'Parth Kohli', 'India'),
+              row('aseem_kohli', 'Aseem Kohli', 'India'),
+              row('virat_kohli', 'Virat Kohli', 'India', {
+                'iccRanking': {
+                  'batting': {'t20': '', 'odi': '1', 'test': ''},
+                },
+              }),
+            ],
+          });
+        }
+        if (r.url.path.startsWith('/players/country/')) {
+          return jsonRes({'data': const []});
+        }
+        return discoverFixtures(r);
+      });
+      await pumpScreen(t);
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const ValueKey('players_search')), 'kohli');
+      await t.pump(PlayersScreen.searchDebounce);
+      await t.pumpAndSettle();
+      expect(find.text('6 players found'), findsOneWidget);
+      double y(String name) => t.getTopLeft(find.text(name)).dy;
+      final order = [
+        'Virat Kohli',
+        'Abir Kohli',
+        'Aryaveer Kohli',
+        'Aseem Kohli',
+        'Asmita Kohli',
+        'Parth Kohli',
+      ];
+      for (var i = 1; i < order.length; i++) {
+        expect(y(order[i - 1]), lessThan(y(order[i])), reason: order[i]);
+      }
+      expect(find.text('#1 ODI'), findsOneWidget);
     },
   );
 

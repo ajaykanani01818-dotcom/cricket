@@ -10,5 +10,9 @@
          never white, so there is no flash. -->
     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowBackground">@color/app_canvas</item>
+        <!-- The activity window is created with this theme: keep the splash colours on the
+             system bars until Flutter draws Home (AppShell then sets the orange nav bar). -->
+        <item name="android:statusBarColor">@color/splash_background</item>
+        <item name="android:navigationBarColor">@color/splash_background</item>
     </style>
 </resources>

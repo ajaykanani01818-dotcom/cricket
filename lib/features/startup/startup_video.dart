@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import 'intro_policy.dart';
+
 /// Cold-start brand intro played from `assets/video/splash.mp4`
 /// (1080x1920, 60 fps, rendered by docs/brand/source/make_splash_video.py).
 ///
@@ -35,14 +37,20 @@ class StartupVideoIntro extends StatefulWidget {
   static const revealAt = Duration(milliseconds: 1780);
   static const fade = Duration(milliseconds: 220);
 
-  /// The video must be ready by then, otherwise fall back.
-  static const initTimeout = Duration(milliseconds: 8000);
+  /// The video must be ready this long after the intro is mounted (the
+  /// first Flutter frame), otherwise the code-drawn intro plays instead.
+  static Duration get initTimeout => introPolicy.videoReadyTimeout;
 
   /// Hard stop: never block the app on the intro.
   static const failSafe = Duration(milliseconds: 4000);
 
   static VideoPlayerController? _preloaded;
   static Future<void>? _preloadInit;
+
+  /// Tests: replaces `controller.initialize()` (e.g. a future that never
+  /// completes, to exercise the ready timeout).
+  @visibleForTesting
+  static Future<void> Function(VideoPlayerController c)? debugInitialize;
 
   /// Call at the very start of `main()`: the decoder spins up while the
   /// native splash is still on screen, so the video is ready on first frame.
@@ -53,7 +61,15 @@ class StartupVideoIntro extends StatefulWidget {
       videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
     );
     _preloaded = c;
-    _preloadInit = c.initialize();
+    _preloadInit = (debugInitialize ?? (c) => c.initialize())(c);
+  }
+
+  /// Drops a preloaded controller that will not be shown.
+  static void discardPreload() {
+    final c = _preloaded;
+    _preloaded = null;
+    _preloadInit = null;
+    if (c != null) unawaited(c.dispose());
   }
 
   @override
@@ -80,30 +96,40 @@ class _StartupVideoIntroState extends State<StartupVideoIntro> {
     StartupVideoIntro._preloaded = null;
     StartupVideoIntro._preloadInit = null;
     _initTimer = Timer(StartupVideoIntro.initTimeout, () {
-      if (!_ready && mounted) _fallback();
+      if (!_ready && mounted) {
+        _fallback(
+          'video not ready',
+          StartupVideoIntro.initTimeout.inMilliseconds,
+        );
+      }
     });
-    _init.then((_) async {
-      if (!mounted || _finished) return;
-      await _v.setVolume(0);
-      await _v.setLooping(false);
-      _v.addListener(_onTick);
-      await _v.play();
-      if (!mounted) return;
-      _initTimer?.cancel();
-      debugPrint('[Intro] video ready in ${_sw.elapsedMilliseconds} ms');
-      _failSafe = Timer(StartupVideoIntro.failSafe, _finish);
-      setState(() => _ready = true);
-    }, onError: (Object e) {
-      debugPrint('[Intro] video init error: $e');
-      if (mounted) _fallback();
-    });
+    _init.then(
+      (_) async {
+        if (!mounted || _finished) return;
+        // Ready in time: commit to the video (the timeout no longer applies).
+        _initTimer?.cancel();
+        _ready = true;
+        IntroLog.mode('video', waitMs: _sw.elapsedMilliseconds);
+        _failSafe = Timer(StartupVideoIntro.failSafe, _finish);
+        await _v.setVolume(0);
+        await _v.setLooping(false);
+        if (!mounted || _finished) return;
+        _v.addListener(_onTick);
+        await _v.play();
+        if (!mounted || _finished) return;
+        setState(() {});
+      },
+      onError: (Object e) {
+        if (mounted) _fallback('video error: $e', _sw.elapsedMilliseconds);
+      },
+    );
   }
 
-  void _fallback() {
+  void _fallback(String why, int waitMs) {
     if (_finished) return;
     _finished = true;
     _initTimer?.cancel();
-    debugPrint('[Intro] video unavailable -> code-drawn fallback');
+    IntroLog.mode('code', waitMs: waitMs, note: why);
     widget.onUnavailable();
   }
 
@@ -157,7 +183,7 @@ class _StartupVideoIntroState extends State<StartupVideoIntro> {
           curve: Curves.easeIn,
           child: ColoredBox(
             color: const Color(0xFF17130F),
-            child: _ready && size.width > 0
+            child: _ready && _v.value.isInitialized && size.width > 0
                 ? SizedBox.expand(
                     child: FittedBox(
                       fit: BoxFit.cover,

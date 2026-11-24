@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:crickbex/core/services/cricket_services.dart';
+import 'package:crickbex/core/theme/app_theme.dart';
 import 'package:crickbex/core/widgets/tabs.dart';
+import 'package:crickbex/features/matches/matches_tab_panel.dart' show sectionHeaderColors;
 import 'package:crickbex/features/series/series_detail_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -78,6 +80,13 @@ void main() {
     await settleNetwork(tester);
     expect(find.byKey(const ValueKey('series_detail_shimmer')), findsNothing);
     expect(find.text('Results'), findsOneWidget, reason: 'section header');
+    final band = tester.widget<Container>(find.byKey(const ValueKey('section_header_Results')));
+    final ctx = tester.element(find.byKey(const ValueKey('section_header_Results')));
+    expect(
+      (band.decoration! as BoxDecoration).color,
+      sectionHeaderColors(ctx.palette).background,
+      reason: 'same tonal token band as the Matches tab',
+    );
     expect(find.text('Arabian Aces'), findsWidgets);
     expect(find.text('Arabian Aces won by 7 wickets'), findsOneWidget);
     expect(find.text('4 matches'), findsOneWidget);
@@ -156,8 +165,11 @@ void main() {
     expect(api.count((u) => u.path.endsWith('/point-table')), 0);
     await openTab(tester, 'points');
     expect(api.count((u) => u.path.endsWith('/point-table')), 1);
-    for (final h in ['Team', 'P', 'W', 'L', 'T', 'NR', 'Pts', 'NRR', 'Form']) {
+    for (final h in ['Team', 'P', 'W', 'L', 'Pts', 'NRR']) {
       expect(find.text(h), findsWidgets, reason: h);
+    }
+    for (final h in ['T', 'NR', 'Form']) {
+      expect(find.text(h), findsNothing, reason: '$h moved to the row detail');
     }
     expect(find.text('ARA'), findsOneWidget);
     expect(find.text('+0.422'), findsOneWidget);
@@ -170,6 +182,11 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('series_points_results_ara')), findsOneWidget);
     expect(find.text('v UT, lost by 51 runs'), findsOneWidget);
+    expect(find.byKey(const ValueKey('series_points_detail_tied')), findsOneWidget);
+    expect(find.byKey(const ValueKey('series_points_detail_nr')), findsOneWidget);
+    expect(find.byKey(const ValueKey('series_points_detail_form')), findsOneWidget);
+    expect(find.text('Tied'), findsOneWidget);
+    expect(find.text('No result'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('series_points_results_close')));
     await tester.pump();
     expect(find.byKey(const ValueKey('series_points_results_ara')), findsNothing);
@@ -180,7 +197,7 @@ void main() {
     expect(api.count((u) => u.path == '/series/YcK6usv'), 1);
   });
 
-  testWidgets('points table at 320 px scrolls horizontally without overflow, also at 2x text', (tester) async {
+  testWidgets('points table at 320 px with 2x text falls back to a horizontal scroll without overflow', (tester) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;
     tester.platformDispatcher.textScaleFactorTestValue = 2.0;

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../core/api/json.dart';
 import '../../core/router/app_nav.dart';
@@ -194,6 +195,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
               _PreviewLink(
                 key: ValueKey('discover_series_${it.id}'),
                 text: it.name,
+                semanticsLabel: 'Open series, ${it.name}',
                 onTap: () => _guard(() async {
                   await AppNav.seriesDetail<void>(
                     context,
@@ -223,6 +225,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       _S.ready => _LeadersStrip(
         key: const ValueKey('discover_rankings_preview'),
         leaders: _leaders,
+        onOpen: (format) => context.go(RankingScreen.locationFor(format)),
       ),
     },
   );
@@ -363,19 +366,25 @@ class _Entry extends StatelessWidget {
 
 /// A single tappable line in a preview (e.g. a series name).
 class _PreviewLink extends StatelessWidget {
-  const _PreviewLink({super.key, required this.text, required this.onTap});
+  const _PreviewLink({
+    super.key,
+    required this.text,
+    required this.onTap,
+    this.semanticsLabel,
+  });
   final String text;
   final VoidCallback onTap;
+  final String? semanticsLabel;
 
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
-    label: text,
+    label: semanticsLabel ?? text,
     excludeSemantics: true,
     child: Pressable(
       onTap: onTap,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 44),
+        constraints: const BoxConstraints(minHeight: 48),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(
             Spacing.lg + 36,
@@ -398,56 +407,83 @@ class _PreviewLink extends StatelessWidget {
   );
 }
 
-/// Three compact columns: format, team, rating.
+/// Three compact columns: format, team, rating. Each column opens Rankings
+/// on its format ([onOpen] gets the format code, e.g. 'ODI').
 class _LeadersStrip extends StatelessWidget {
-  const _LeadersStrip({super.key, required this.leaders});
+  const _LeadersStrip({super.key, required this.leaders, required this.onOpen});
   final List<(String, RankingRowItem)> leaders;
+  final ValueChanged<String> onOpen;
+
+  static String _codeFor(String label) => kFormatOptions
+      .firstWhere((o) => o.$2 == label, orElse: () => (label, label))
+      .$1;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     return Padding(
+      // The columns carry their own inner padding (bigger tap targets), so
+      // the strip's outer padding shrinks by the same amount.
       padding: const EdgeInsets.fromLTRB(
-        Spacing.lg + 36,
-        Spacing.xs,
-        Spacing.lg,
+        Spacing.lg + 36 - Spacing.sm,
+        0,
+        Spacing.lg - Spacing.sm,
         0,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // No gap between columns: their inner padding (2 × sm) spaces them
+          // and keeps the whole strip tappable.
           for (var i = 0; i < leaders.length; i++) ...[
-            if (i > 0) const SizedBox(width: Spacing.md),
             Expanded(
               child: Semantics(
-                label:
-                    '${leaders[i].$1}: ${leaders[i].$2.name} is number 1'
+                button: true,
+                label: 'Open Rankings, ${leaders[i].$1}',
+                value:
+                    '${leaders[i].$2.name} is number 1'
                     '${leaders[i].$2.rating == null ? '' : ', rating ${leaders[i].$2.rating}'}',
                 excludeSemantics: true,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(leaders[i].$1, style: AppText.small),
-                    const SizedBox(height: 2),
-                    Text(
-                      leaders[i].$2.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.name,
-                    ),
-                    if (leaders[i].$2.rating != null)
-                      Text(
-                        leaders[i].$2.rating!,
-                        style: AppFont.style(
-                          size: 22,
-                          weight: FontWeight.w800,
-                          width: AppFont.scoreWidth,
-                          color: p.ink,
-                          tabularFigures: true,
-                          height: 1.15,
-                        ),
+                child: Pressable(
+                  key: ValueKey(
+                    'discover_rankings_${_codeFor(leaders[i].$1).toLowerCase()}',
+                  ),
+                  borderRadius: BorderRadius.circular(Radii.sm),
+                  onTap: () => onOpen(_codeFor(leaders[i].$1)),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: Spacing.sm,
+                        vertical: Spacing.xs,
                       ),
-                  ],
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(leaders[i].$1, style: AppText.small),
+                          const SizedBox(height: 2),
+                          Text(
+                            leaders[i].$2.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.name,
+                          ),
+                          if (leaders[i].$2.rating != null)
+                            Text(
+                              leaders[i].$2.rating!,
+                              style: AppFont.style(
+                                size: 22,
+                                weight: FontWeight.w800,
+                                width: AppFont.scoreWidth,
+                                color: p.ink,
+                                tabularFigures: true,
+                                height: 1.15,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),

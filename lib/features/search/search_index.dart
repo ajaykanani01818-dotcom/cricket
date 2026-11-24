@@ -5,6 +5,7 @@ import '../../core/services/cricket_services.dart';
 import '../../core/utils/match_transform.dart';
 import '../common/match_parsing.dart';
 import '../common/match_time.dart';
+import '../players/player_search_rank.dart';
 
 /// There is no search endpoint (research §0.2, §8), so search is local:
 /// an in-memory index of what the app has already loaded (Home and Live
@@ -175,6 +176,39 @@ int _phaseRank(MatchSummary m) => m.isInProgress
     ? 1
     : 2;
 
+/// When a finished match ended: `endDate` / `endTime` when the payload has
+/// one, else its start (matches end in the order they start).
+DateTime? matchEndTime(MatchSummary m) {
+  for (final k in ['endDate', 'endTime', 'end_date']) {
+    final t = DateTime.tryParse(J.str(m.raw[k]));
+    if (t != null) return t.toLocal();
+  }
+  return m.startTime;
+}
+
+/// Order inside one relevance tier: in progress first, then upcoming by
+/// start time ascending (soonest first), then results by end time
+/// descending (latest first). Unknown times go last in their phase.
+int compareMatchesByPhaseAndTime(MatchSummary a, MatchSummary b) {
+  final p = _phaseRank(a).compareTo(_phaseRank(b));
+  if (p != 0) return p;
+  int byTime(DateTime? x, DateTime? y, {required bool ascending}) {
+    if (x == null || y == null) {
+      return x == null ? (y == null ? 0 : 1) : -1;
+    }
+    return ascending ? x.compareTo(y) : y.compareTo(x);
+  }
+
+  return switch (_phaseRank(a)) {
+    1 => byTime(a.startTime, b.startTime, ascending: true),
+    2 => byTime(matchEndTime(a), matchEndTime(b), ascending: false),
+    _ => byTime(a.startTime, b.startTime, ascending: true),
+  };
+}
+
+bool _blank(dynamic v) =>
+    v == null || (v is String && v.trim().isEmpty) || (v is Map && v.isEmpty);
+
 class SearchIndex {
   SearchIndex({MatchService? matchService, PlayerService? playerService})
     : _matchSvc = matchService,
@@ -190,8 +224,8 @@ class SearchIndex {
 
   final _matches = <String, (MatchSummary, String)>{};
 
-  /// Team names / codes only, per match id: a hit on a team outranks a hit on
-  /// the venue or series name.
+  /// Team names / codes, series and match name, per match id: a hit there
+  /// outranks a hit on the venue alone.
   final _matchTeams = <String, String>{};
   final _series = <String, (SeriesHit, String)>{};
   final _players = <String, (PlayerHit, String)>{};
@@ -215,7 +249,14 @@ class SearchIndex {
       );
       _matches[m.id] = (m, hay);
       _matchTeams[m.id] = normalizeForSearch(
-        [m.team1, m.team2, m.shortName(1) ?? '', m.shortName(2) ?? ''].join(' '),
+        [
+          m.team1,
+          m.team2,
+          m.shortName(1) ?? '',
+          m.shortName(2) ?? '',
+          m.series,
+          m.name ?? '',
+        ].join(' '),
       );
     }
   }
@@ -226,14 +267,50 @@ class SearchIndex {
     }
   }
 
-  void addPlayers(Iterable<PlayerHit> list) {
+  /// Keys of the trending list (warm-up), a ranking signal for player hits.
+  final _trendingKeys = <String>{};
+
+  void addPlayers(Iterable<PlayerHit> list, {bool trending = false}) {
     for (final p in list) {
-      _players[p.key] = (p, normalizeForSearch('${p.name} ${p.country ?? ''}'));
+      if (trending) _trendingKeys.add(p.key);
+      // A later row (e.g. a server search hit without `iccRanking`) must not
+      // drop what an earlier one knew: blank fields keep the old value.
+      final old = _players[p.key]?.$1;
+      final hit = old == null
+          ? p
+          : PlayerHit(
+              key: p.key,
+              name: p.name,
+              country: p.country ?? old.country,
+              logo: p.logo ?? old.logo,
+              raw: {
+                ...old.raw,
+                for (final e in p.raw.entries)
+                  if (!_blank(e.value) || !old.raw.containsKey(e.key))
+                    e.key: e.value,
+                if (bestIccRank(p.raw) == null && bestIccRank(old.raw) != null)
+                  'iccRanking': old.raw['iccRanking'],
+              },
+            );
+      _players[p.key] = (
+        hit,
+        normalizeForSearch('${hit.name} ${hit.country ?? ''}'),
+      );
     }
   }
 
-  /// Local search over everything indexed. Matches: in progress first,
-  /// then upcoming, then results; ties by relevance.
+  /// Local search over everything indexed.
+  ///
+  /// Matches are ranked in tiers, then by phase and time inside a tier
+  /// ([compareMatchesByPhaseAndTime]):
+  /// 0. every query word hits a team, the series or the match name;
+  /// 1. some words hit there, the rest only the venue / format;
+  /// 2. venue / format only.
+  /// So "emirates" lists MI Emirates and United Arab Emirates fixtures
+  /// before a live match merely played in the Emirates.
+  ///
+  /// Players: [comparePlayersForQuery] (exact name / surname, ICC ranked,
+  /// trending, career matches), then text relevance, then name.
   SearchResults search(String query, {int perGroup = 8}) {
     final tokens = queryTokens(query);
     if (tokens.isEmpty) return const SearchResults();
@@ -242,23 +319,34 @@ class SearchIndex {
         if (scoreText(tokens, e.$2) case final s when s > 0) (e.$1, s),
     ];
 
-    // Matches: live first, then by relevance (a team-name hit counts double,
-    // so "emirats" finds Emirates Eagles before a match merely played in the
-    // Emirates), then upcoming before results.
-    final ms = [
-      for (final h in hits(_matches))
-        (
-          h.$1,
-          h.$2 + 2 * scoreText(tokens, _matchTeams[h.$1.id] ?? ''),
-        ),
-    ]..sort((a, b) {
-        final live = (a.$1.isInProgress ? 0 : 1).compareTo(b.$1.isInProgress ? 0 : 1);
-        if (live != 0) return live;
-        final rel = b.$2.compareTo(a.$2);
-        return rel != 0 ? rel : _phaseRank(a.$1).compareTo(_phaseRank(b.$1));
+    int tier(MatchSummary m) {
+      final primary = _matchTeams[m.id] ?? '';
+      if (scoreText(tokens, primary) > 0) return 0;
+      final any = tokens.any((t) => scoreText([t], primary) > 0);
+      return any ? 1 : 2;
+    }
+
+    final ms = [for (final h in hits(_matches)) (h.$1, tier(h.$1))]
+      ..sort((a, b) {
+        final t = a.$2.compareTo(b.$2);
+        return t != 0 ? t : compareMatchesByPhaseAndTime(a.$1, b.$1);
       });
     final ss = hits(_series)..sort((a, b) => b.$2.compareTo(a.$2));
-    final ps = hits(_players)..sort((a, b) => b.$2.compareTo(a.$2));
+    final ps = hits(_players)
+      ..sort(
+        (a, b) => comparePlayersForQuery(
+          query: query,
+          nameA: a.$1.name,
+          rawA: a.$1.raw,
+          keyA: a.$1.key,
+          nameB: b.$1.name,
+          rawB: b.$1.raw,
+          keyB: b.$1.key,
+          trendingKeys: _trendingKeys,
+          relevanceA: a.$2,
+          relevanceB: b.$2,
+        ),
+      );
     return SearchResults(
       matches: [for (final h in ms.take(perGroup)) h.$1],
       series: [for (final h in ss.take(perGroup)) h.$1],
@@ -314,6 +402,7 @@ class SearchIndex {
       run(
         () async => addPlayers(
           _parsePlayers((await _p.getTrendingPlayers(perPage: 50)).data),
+          trending: true,
         ),
       ),
     ]);
@@ -349,6 +438,7 @@ class SearchIndex {
     _matchTeams.clear();
     _series.clear();
     _players.clear();
+    _trendingKeys.clear();
     _warmedAt = null;
     warmError = null;
   }

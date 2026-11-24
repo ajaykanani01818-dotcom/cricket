@@ -5,10 +5,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart' show rootBundle;
+import 'package:flutter/services.dart' show SystemUiOverlayStyle, rootBundle;
 
 import '../../core/brand/brand.dart';
 import '../../core/theme/app_theme.dart';
+import 'intro_policy.dart';
 import 'startup_video.dart';
 
 /// Cold-start intro (brand brief §9.6, owner storyboard
@@ -162,16 +163,34 @@ class IntroAssets {
   }
 }
 
+/// System bars while the intro covers Home: the splash canvas (#17130F),
+/// so the orange navigation bar appears only once Home is shown.
+const kSplashOverlayStyle = SystemUiOverlayStyle(
+  statusBarColor: Color(0x00000000),
+  statusBarIconBrightness: Brightness.light,
+  statusBarBrightness: Brightness.dark,
+  systemNavigationBarColor: Brand.splashBg,
+  systemNavigationBarDividerColor: Brand.splashBg,
+  systemNavigationBarIconBrightness: Brightness.light,
+  systemNavigationBarContrastEnforced: false,
+);
+
 /// Puts the intro on top of the app on a cold start. The app ([child]) is
 /// built underneath from the first frame, so Home starts its data requests
 /// while the intro plays; it is kept unpainted (but alive, tickers on) until
 /// the exit fade, then revealed. Not shown again on resume (state lives as
 /// long as the app).
+///
+/// [launch] (from [introPolicy], main.dart): [IntroLaunch.full] plays the
+/// video (or the code-drawn intro when the video is not ready within
+/// [IntroPolicy.videoReadyTimeout]); [IntroLaunch.skipped] shows Home at
+/// once under a [IntroPolicy.skipFade] fade of the splash mark.
 class StartupIntroHost extends StatefulWidget {
   const StartupIntroHost({
     super.key,
     required this.child,
     this.enabled = true,
+    this.launch = IntroLaunch.full,
     this.freezeAt,
   });
 
@@ -179,6 +198,8 @@ class StartupIntroHost extends StatefulWidget {
 
   /// false: [child] only (tests, web shots).
   final bool enabled;
+
+  final IntroLaunch launch;
 
   /// Debug/screenshot aid: hold the intro at this time (no auto-advance, no
   /// fail-safe). Tap still dismisses.
@@ -190,7 +211,10 @@ class StartupIntroHost extends StatefulWidget {
 
 class _StartupIntroHostState extends State<StartupIntroHost> {
   late bool _overlay = widget.enabled;
-  late bool _appVisible = !widget.enabled;
+  late final bool _skipped =
+      widget.launch == IntroLaunch.skipped && widget.freezeAt == null;
+  late bool _appVisible = !widget.enabled || _skipped;
+  bool _logged = false;
 
   /// Video intro on real cold starts; the code-drawn intro is the fallback
   /// (video missing / slow to load), and is used for reduced motion and the
@@ -210,42 +234,175 @@ class _StartupIntroHostState extends State<StartupIntroHost> {
     });
   }
 
+  Widget _intro(BuildContext context) {
+    final reduced = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (_skipped) {
+      if (!_logged) {
+        _logged = true;
+        StartupVideoIntro.discardPreload();
+        IntroLog.mode('skipped');
+      }
+      if (reduced) {
+        // No fade: Home straight away (after this frame).
+        WidgetsBinding.instance.addPostFrameCallback((_) => _done());
+        return const SizedBox.shrink();
+      }
+      return StartupQuickReveal(
+        key: const ValueKey('startup_quick'),
+        onDone: _done,
+      );
+    }
+    final video =
+        _useVideo &&
+        StartupVideoIntro.enabled &&
+        widget.freezeAt == null &&
+        !reduced;
+    if (video) {
+      // Logged by the video intro once it is ready (or falls back).
+      return StartupVideoIntro(
+        key: const ValueKey('startup_video'),
+        onReveal: _reveal,
+        onDone: _done,
+        onUnavailable: () {
+          if (mounted) setState(() => _useVideo = false);
+        },
+      );
+    }
+    if (!_logged && _useVideo) {
+      _logged = true;
+      StartupVideoIntro.discardPreload();
+      IntroLog.mode('code', note: reduced ? 'reduced motion, static' : null);
+    }
+    return StartupIntro(
+      key: const ValueKey('startup_intro'),
+      onReveal: _reveal,
+      onDone: _done,
+      freezeAt: widget.freezeAt,
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      // maintainSize/State/Animation: the app stays mounted, laid out and
-      // ticking (pollers see it as visible) but is not painted, hit-tested
-      // or exposed to semantics while the opaque intro covers it.
-      Visibility(
-        visible: _appVisible,
-        maintainState: true,
-        maintainAnimation: true,
-        maintainSize: true,
-        child: widget.child,
-      ),
-      if (_overlay)
-        if (_useVideo &&
-            StartupVideoIntro.enabled &&
-            widget.freezeAt == null &&
-            !(MediaQuery.maybeOf(context)?.disableAnimations ?? false))
-          StartupVideoIntro(
-            key: const ValueKey('startup_video'),
-            onReveal: _reveal,
-            onDone: _done,
-            onUnavailable: () {
-              if (mounted) setState(() => _useVideo = false);
-            },
-          )
-        else
-          StartupIntro(
-            key: const ValueKey('startup_intro'),
-            onReveal: _reveal,
-            onDone: _done,
-            freezeAt: widget.freezeAt,
+  Widget build(BuildContext context) {
+    final overlay = _overlay ? _intro(context) : null;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // maintainSize/State/Animation: the app stays mounted, laid out and
+        // ticking (pollers see it as visible) but is not painted, hit-tested
+        // or exposed to semantics while the opaque intro covers it.
+        Visibility(
+          visible: _appVisible,
+          maintainState: true,
+          maintainAnimation: true,
+          maintainSize: true,
+          child: widget.child,
+        ),
+        ?overlay,
+        // Dark system bars only while Home is hidden; once Home shows, its
+        // own AnnotatedRegion (AppShell: orange nav bar) takes over. A
+        // sibling (not a wrapper) so removing it never rebuilds the intro.
+        if (overlay != null && !_appVisible)
+          const IgnorePointer(
+            child: AnnotatedRegion<SystemUiOverlayStyle>(
+              value: kSplashOverlayStyle,
+              child: SizedBox.expand(),
+            ),
           ),
-    ],
+      ],
+    );
+  }
+}
+
+/// Skipped intro: the first frame matches the native splash (mark on
+/// #17130F), then fades out over [IntroPolicy.skipFade] onto Home, which is
+/// already painted underneath. Tap finishes at once.
+class StartupQuickReveal extends StatefulWidget {
+  const StartupQuickReveal({super.key, required this.onDone});
+  final VoidCallback onDone;
+
+  @override
+  State<StartupQuickReveal> createState() => _StartupQuickRevealState();
+}
+
+class _StartupQuickRevealState extends State<StartupQuickReveal>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: introPolicy.skipFade,
   );
+  late final Animation<double> _opacity = Tween(
+    begin: 1.0,
+    end: 0.0,
+  ).animate(CurvedAnimation(parent: _c, curve: Curves.easeOut));
+  Timer? _failSafe;
+  bool _finished = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _c.forward().whenComplete(_finish);
+    // Ticker muted / app backgrounded: never keep Home covered.
+    _failSafe = Timer(
+      introPolicy.skipFade + const Duration(milliseconds: 100),
+      _finish,
+    );
+  }
+
+  void _finish() {
+    if (_finished || !mounted) return;
+    _finished = true;
+    _failSafe?.cancel();
+    widget.onDone();
+  }
+
+  @override
+  void dispose() {
+    _failSafe?.cancel();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    final geo = IntroGeometry(
+      size: mq.size,
+      platform: Theme.of(context).platform,
+    );
+    final mark = geo.markSize;
+    final c = geo.startCenter;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _finish,
+      child: FadeTransition(
+        opacity: _opacity,
+        child: ColoredBox(
+          color: Brand.splashBg,
+          child: Stack(
+            children: [
+              Positioned(
+                left: c.dx - mark.width / 2,
+                top: c.dy - mark.height / 2,
+                width: mark.width,
+                height: mark.height,
+                child: Image(
+                  image: IntroAssets.markProvider(
+                    geo.markBox,
+                    mq.devicePixelRatio,
+                  ),
+                  fit: BoxFit.contain,
+                  filterQuality: FilterQuality.medium,
+                  excludeFromSemantics: true,
+                  gaplessPlayback: true,
+                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// The intro scene itself. Always dark (#17130F), in both themes.

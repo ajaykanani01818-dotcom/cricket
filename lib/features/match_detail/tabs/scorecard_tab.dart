@@ -4,6 +4,8 @@ import '../../../core/api/json.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/shimmer_box.dart';
+import '../logic/match_detail_logic.dart';
+import '../logic/team_names.dart';
 import '../widgets/md_ui.dart';
 import 'tab_scorecard_parse.dart';
 
@@ -17,9 +19,12 @@ import 'tab_scorecard_parse.dart';
 /// is reused while its content is unchanged, so identical polls rebuild
 /// nothing.
 class MatchScorecardTab extends StatefulWidget {
-  const MatchScorecardTab({super.key, required this.scorecard, required this.loading});
+  const MatchScorecardTab({super.key, required this.scorecard, required this.loading, this.teams = const []});
   final JsonMap? scorecard;
   final bool loading;
+
+  /// Match teams (header), so innings carry the same full names.
+  final List<TeamVM> teams;
 
   @override
   State<MatchScorecardTab> createState() => _MatchScorecardTabState();
@@ -34,6 +39,7 @@ class _MatchScorecardTabState extends State<MatchScorecardTab> {
   Widget? _built;
   ScorecardView? _builtView;
   int _builtSelected = -1;
+  String? _builtTeams;
 
   @override
   void initState() {
@@ -74,34 +80,31 @@ class _MatchScorecardTabState extends State<MatchScorecardTab> {
     }
     // Default to the latest innings.
     final sel = _selected ?? view.innings.length - 1;
-    if (_built == null || !identical(_builtView, view) || _builtSelected != sel) {
+    if (_built == null || !identical(_builtView, view) || _builtSelected != sel || _builtTeams != TeamNames(widget.teams).signature) {
       _builtView = view;
+      _builtTeams = TeamNames(widget.teams).signature;
       _builtSelected = sel;
-      _built = _ScorecardBody(view: view, selected: sel, onSelect: (i) => setState(() => _selected = i));
+      _built = _ScorecardBody(view: view, names: TeamNames(widget.teams), selected: sel, onSelect: (i) => setState(() => _selected = i));
     }
     return _built!;
   }
 }
 
-String _ordinal(int n) => switch (n) { 1 => '1st', 2 => '2nd', 3 => '3rd', _ => '${n}th' };
+/// Full team name of an innings (the Match Centre naming rule).
+String inningTeamName(ScInning inn, [TeamNames names = const TeamNames()]) =>
+    names.resolve(name: inn.teamName, short: inn.shortName);
 
-/// "BAN 1st" labels in batting order.
-List<String> inningsLabels(ScorecardView view) {
-  final counts = <String, int>{};
-  return [
-    for (final inn in view.innings)
-      () {
-        final name = inn.shortName ?? inn.teamName;
-        final n = (counts[name] ?? 0) + 1;
-        counts[name] = n;
-        return '$name ${_ordinal(n)}';
-      }(),
-  ];
+/// "Sharjah Warriors 1st inns" chip labels in batting order.
+List<String> inningsLabels(ScorecardView view, [TeamNames names = const TeamNames()]) {
+  final teams = [for (final inn in view.innings) inningTeamName(inn, names)];
+  final nums = inningsNumbers(teams);
+  return [for (var i = 0; i < teams.length; i++) inningsChip(teams[i], nums[i])];
 }
 
 class _ScorecardBody extends StatelessWidget {
-  const _ScorecardBody({required this.view, required this.selected, required this.onSelect});
+  const _ScorecardBody({required this.view, required this.names, required this.selected, required this.onSelect});
   final ScorecardView view;
+  final TeamNames names;
   final int selected;
   final ValueChanged<int> onSelect;
 
@@ -109,7 +112,7 @@ class _ScorecardBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final inning = view.innings[selected];
-    final labels = inningsLabels(view);
+    final labels = inningsLabels(view, names);
     final total = inning.runs == '-'
         ? null
         : inning.wickets == '10'
@@ -132,7 +135,7 @@ class _ScorecardBody extends StatelessWidget {
                     padding: const EdgeInsets.only(right: Spacing.sm),
                     child: ChoiceChip(
                       key: ValueKey('scorecard_inning_option_$i'),
-                      label: Text(labels[i]),
+                      label: MdChipLabel(labels[i]),
                       selected: i == selected,
                       onSelected: (_) => onSelect(i),
                       showCheckmark: false,
@@ -153,7 +156,7 @@ class _ScorecardBody extends StatelessWidget {
             runSpacing: Spacing.xs,
             crossAxisAlignment: WrapCrossAlignment.end,
             children: [
-              Text(inning.teamName, key: const ValueKey('scorecard_hero_team'), style: AppFont.style(size: 17, weight: FontWeight.w700, color: p.ink)),
+              Text(inningTeamName(inning, names), key: const ValueKey('scorecard_hero_team'), style: AppFont.style(size: 17, weight: FontWeight.w700, color: p.ink)),
               if (total != null)
                 Text(total, key: const ValueKey('scorecard_hero_score'), style: AppText.scoreCard.copyWith(color: p.ink)),
               if (inning.overs != '-') Text('${inning.overs} ov', style: AppText.figures.copyWith(color: p.inkMuted)),
@@ -326,7 +329,7 @@ class _Fow extends StatelessWidget {
             children: [
               for (var i = 0; i < parts.length; i++)
                 if (parts[i] != null)
-                  Text('${_ordinal(i + 1)} wkt ${parts[i]}', style: AppFont.style(size: 14, color: p.ink, tabularFigures: true)),
+                  Text('${ordinal(i + 1)} wkt ${parts[i]}', style: AppFont.style(size: 14, color: p.ink, tabularFigures: true)),
             ],
           ),
           const MdNote('Derived from the fall of wickets (runs only; balls are not supplied).'),

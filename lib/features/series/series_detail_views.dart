@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' show DateFormat;
 
 import '../../core/api/json.dart';
 import '../../core/theme/app_theme.dart';
@@ -104,7 +104,12 @@ class FixturesList extends StatelessWidget {
                       slivers: [
                         SliverPersistentHeader(
                           pinned: true,
-                          delegate: SeriesHeaderDelegate(title: sections[si].$2, count: sections[si].$3.length, scaler: scaler),
+                          delegate: SeriesHeaderDelegate(
+                            title: sections[si].$2,
+                            count: sections[si].$3.length,
+                            scaler: scaler,
+                            palette: context.palette,
+                          ),
                         ),
                         SliverList.builder(
                           itemCount: sections[si].$3.length,
@@ -194,7 +199,7 @@ class _Footnote extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(Spacing.lg, Spacing.md, Spacing.lg, 0),
     child: Text(
       [
-        'Standings as published by the data provider. Tap a team to see its results.',
+        'Standings as published by the data provider. Tap a team for ties, no results, form and its results.',
         if (hasMarkers) 'Q qualified, E eliminated.',
       ].join(' '),
       style: AppText.meta,
@@ -202,8 +207,12 @@ class _Footnote extends StatelessWidget {
   );
 }
 
-/// One standings group: P W L T NR Pts NRR (+ form), tabular figures,
-/// scrolls horizontally when the screen is narrower than the table.
+/// One standings group. The core columns (# · Team · P · W · L · Pts · NRR,
+/// tabular figures) fit a 360 dp phone at text scale 1.0–1.15 without
+/// horizontal scrolling; Tied, No result and Form live in the row detail
+/// that opens when a team is tapped (with its results). Only when the core
+/// columns cannot fit (very narrow screen and large text) does the table
+/// fall back to a horizontal scroll.
 class PointsTable extends StatelessWidget {
   const PointsTable({super.key, required this.group, required this.showTitle, required this.openKey, required this.onToggle});
   final PointsGroup group;
@@ -211,132 +220,177 @@ class PointsTable extends StatelessWidget {
   final String? openKey;
   final ValueChanged<String> onToggle;
 
-  static const _cols = ['P', 'W', 'L', 'T', 'NR', 'Pts'];
-  static const _colNames = ['Played', 'Won', 'Lost', 'Tied', 'No result', 'Points'];
+  static const _cols = ['P', 'W', 'L', 'Pts'];
+  static const _colNames = ['Played', 'Won', 'Lost', 'Points'];
+
+  /// Width of [text] in [style] at [scaler], rounded up.
+  static double _measure(String text, TextStyle style, TextScaler scaler) {
+    final tp = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+      maxLines: 1,
+    )..layout();
+    final w = tp.width.ceilToDouble();
+    tp.dispose();
+    return w;
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final k = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.2);
-    final wPos = 30 * k, wTeam = 92 * k, wNum = 34 * k, wNrr = 64 * k, wForm = (18 * k + 5) * 5 + 16;
-    final hasForm = group.rows.any((r) => r.form.isNotEmpty);
-    final tableWidth = Spacing.lg * 2 + wPos + wTeam + wNum * _cols.length + wNrr + (hasForm ? wForm : 0);
+    final scaler = MediaQuery.textScalerOf(context);
+    final k = scaler.scale(1).clamp(1.0, 2.2);
 
     final head = AppFont.style(size: 12, weight: FontWeight.w700, color: p.inkMuted, tabularFigures: true, height: 1.25);
     final cell = AppFont.style(size: 14, weight: FontWeight.w500, color: p.ink, tabularFigures: true, height: 1.25);
     final bold = AppFont.withWeight(cell, FontWeight.w800);
 
-    Widget num(String v, double w, {TextStyle? style, TextAlign align = TextAlign.center}) => SizedBox(
-      width: w,
+    // Columns sized to their widest content (tabular figures), so the Team
+    // column gets every spare pixel.
+    double widest(Iterable<String> values, TextStyle style, String header) =>
+        [_measure(header, head, scaler), for (final v in values) _measure(v, style, scaler)].reduce((a, b) => a > b ? a : b);
+    final rows = group.rows;
+    final w = (
+      // The Q / E marker sits under the position, not beside the name.
+      pos:
+          [
+            widest(rows.map((r) => '${r.position}'), AppFont.withWeight(cell, FontWeight.w600), '#'),
+            if (rows.any((r) => r.marker != null)) _measure('Q', _Marker.style(p), scaler) + 8,
+          ].reduce((a, b) => a > b ? a : b) +
+          6,
+      // P, W, L share one width (a tidy grid); Pts has its own.
+      num:
+          [
+            widest(rows.map((r) => r.matches), cell, 'P'),
+            widest(rows.map((r) => r.won), cell, 'W'),
+            widest(rows.map((r) => r.lost), cell, 'L'),
+          ].reduce((a, b) => a > b ? a : b) +
+          8,
+      pts: widest(rows.map((r) => r.points), bold, 'Pts') + 8,
+      nrr: widest(rows.map((r) => r.nrr), cell, 'NRR') + 4,
+      minTeam: 22 + 6 + 52 * k,
+    );
+    final fixed = Spacing.lg * 2 + w.pos + w.num * 3 + w.pts + w.nrr;
+    double colW(int c) => c == 3 ? w.pts : w.num;
+
+    Widget num(String v, double width, {TextStyle? style, TextAlign align = TextAlign.center}) => SizedBox(
+      width: width,
       child: Text(v, textAlign: align, maxLines: 1, softWrap: false, overflow: TextOverflow.clip, style: style ?? cell),
     );
 
-    final header = Container(
-      color: p.surfaceAlt,
-      padding: const EdgeInsets.symmetric(horizontal: Spacing.lg, vertical: Spacing.sm),
-      child: Row(
-        children: [
-          num('#', wPos, style: head, align: TextAlign.left),
-          SizedBox(
-            width: wTeam,
-            child: Text('Team', maxLines: 1, style: head),
-          ),
-          for (var c = 0; c < _cols.length; c++)
-            Semantics(
-              label: _colNames[c],
-              excludeSemantics: true,
-              child: num(_cols[c], wNum, style: head),
+    Widget table(double teamWidth) {
+      final header = Container(
+        color: p.surfaceAlt,
+        padding: const EdgeInsets.symmetric(horizontal: Spacing.lg, vertical: Spacing.sm),
+        child: Row(
+          children: [
+            num('#', w.pos, style: head, align: TextAlign.left),
+            SizedBox(
+              width: teamWidth,
+              child: Text('Team', maxLines: 1, style: head),
             ),
-          Semantics(
-            label: 'Net run rate',
-            excludeSemantics: true,
-            child: num('NRR', wNrr, style: head, align: TextAlign.right),
-          ),
-          if (hasForm)
-            Padding(
-              padding: const EdgeInsets.only(left: 16),
-              child: SizedBox(
-                width: wForm - 16,
-                child: Text('Form', style: head),
+            for (var c = 0; c < _cols.length; c++)
+              Semantics(
+                label: _colNames[c],
+                excludeSemantics: true,
+                child: num(_cols[c], colW(c), style: head),
               ),
+            Semantics(
+              label: 'Net run rate',
+              excludeSemantics: true,
+              child: num('NRR', w.nrr, style: head, align: TextAlign.right),
             ),
-        ],
-      ),
-    );
-
-    Widget row(PointsRow r) {
-      final open = openKey == r.key && r.key.isNotEmpty;
-      final label =
-          '${r.position}, ${r.shortName}${r.marker == 'Q'
-              ? ', qualified'
-              : r.marker == 'E'
-              ? ', eliminated'
-              : ''}, '
-          'played ${r.matches}, won ${r.won}, lost ${r.lost}, tied ${r.tied}, no result ${r.noResult}, '
-          '${r.points} points, net run rate ${r.nrr}${r.form.isEmpty ? '' : ', last results ${r.form.join(' ')}'}';
-      return Semantics(
-        button: r.results.isNotEmpty,
-        label: label,
-        excludeSemantics: true,
-        child: InkWell(
-          key: ValueKey('series_points_row_${r.shortName}'),
-          onTap: r.results.isEmpty || r.key.isEmpty ? null : () => onToggle(r.key),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(horizontal: Spacing.lg, vertical: 6),
-            decoration: BoxDecoration(
-              color: open ? p.brandTint : p.surface,
-              border: Border(bottom: BorderSide(color: p.hairline)),
-            ),
-            child: Row(
-              children: [
-                num(
-                  '${r.position}',
-                  wPos,
-                  style: AppFont.withWeight(cell, FontWeight.w600).copyWith(color: p.inkMuted),
-                  align: TextAlign.left,
-                ),
-                SizedBox(
-                  width: wTeam,
-                  child: Row(
-                    children: [
-                      TeamLogo(url: r.logo, name: r.shortName, size: 22),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(
-                          r.shortName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppFont.withWeight(cell, FontWeight.w700),
-                        ),
-                      ),
-                      if (r.marker != null) ...[const SizedBox(width: 4), _Marker(r.marker!)],
-                    ],
-                  ),
-                ),
-                num(r.matches, wNum),
-                num(r.won, wNum),
-                num(r.lost, wNum),
-                num(r.tied, wNum),
-                num(r.noResult, wNum),
-                num(r.points, wNum, style: bold),
-                num(r.nrr, wNrr, align: TextAlign.right),
-                if (hasForm)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 16),
-                    child: SizedBox(
-                      width: wForm - 16,
-                      child: Row(children: [for (final o in r.form) _FormBox(o, size: 18 * k)]),
-                    ),
-                  ),
-              ],
-            ),
-          ),
+          ],
         ),
       );
-    }
 
-    final openRow = openKey == null ? null : group.rows.where((r) => r.key == openKey).firstOrNull;
+      Widget row(PointsRow r) {
+        final open = openKey == r.key && r.key.isNotEmpty;
+        final label =
+            '${r.position}, ${r.name ?? r.shortName}${r.marker == 'Q'
+                ? ', qualified'
+                : r.marker == 'E'
+                ? ', eliminated'
+                : ''}, '
+            'played ${r.matches}, won ${r.won}, lost ${r.lost}, tied ${r.tied}, no result ${r.noResult}, '
+            '${r.points} points, net run rate ${r.nrr}${r.form.isEmpty ? '' : ', last results ${r.form.join(' ')}'}';
+        return Semantics(
+          button: r.key.isNotEmpty,
+          expanded: r.key.isNotEmpty ? open : null,
+          label: label,
+          excludeSemantics: true,
+          child: InkWell(
+            key: ValueKey('series_points_row_${r.shortName}'),
+            onTap: r.key.isEmpty ? null : () => onToggle(r.key),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsets.symmetric(horizontal: Spacing.lg, vertical: 6),
+              decoration: BoxDecoration(
+                color: open ? p.brandTint : p.surface,
+                border: Border(bottom: BorderSide(color: p.hairline)),
+              ),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: w.pos,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${r.position}',
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.clip,
+                          style: AppFont.withWeight(cell, FontWeight.w600).copyWith(color: p.inkMuted),
+                        ),
+                        if (r.marker != null) ...[const SizedBox(height: 2), _Marker(r.marker!)],
+                      ],
+                    ),
+                  ),
+                  SizedBox(
+                    width: teamWidth,
+                    child: Row(
+                      children: [
+                        TeamLogo(url: r.logo, name: r.shortName, size: 22),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            r.teamLabel,
+                            key: ValueKey('series_points_team_${r.shortName}'),
+                            maxLines: r.hasCode ? 1 : 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppFont.withWeight(
+                              cell,
+                              FontWeight.w700,
+                            ).copyWith(fontSize: r.hasCode ? 14 : 12.5, height: r.hasCode ? 1.25 : 1.2),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  num(r.matches, w.num),
+                  num(r.won, w.num),
+                  num(r.lost, w.num),
+                  num(r.points, w.pts, style: bold),
+                  num(r.nrr, w.nrr, align: TextAlign.right),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+
+      final children = <Widget>[header];
+      for (final r in group.rows) {
+        children.add(row(r));
+        if (openKey != null && r.key == openKey) {
+          children.add(_TeamResults(row: r, onClose: () => onToggle(r.key)));
+        }
+      }
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -350,18 +404,18 @@ class PointsTable extends StatelessWidget {
           const SizedBox(height: Spacing.md),
         LayoutBuilder(
           builder: (context, box) {
-            final w = tableWidth > box.maxWidth ? tableWidth : box.maxWidth;
+            final team = box.maxWidth - fixed;
+            if (team >= w.minTeam) {
+              return KeyedSubtree(key: ValueKey('series_points_fit_${group.name}'), child: table(team));
+            }
+            // Core columns cannot fit (tiny screen + large text): scroll.
             return SingleChildScrollView(
               key: ValueKey('series_points_scroll_${group.name}'),
               scrollDirection: Axis.horizontal,
-              child: SizedBox(
-                width: w,
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [header, for (final r in group.rows) row(r)]),
-              ),
+              child: SizedBox(width: fixed + w.minTeam, child: table(w.minTeam)),
             );
           },
         ),
-        if (openRow != null) _TeamResults(row: openRow, onClose: () => onToggle(openRow.key)),
       ],
     );
   }
@@ -370,6 +424,8 @@ class PointsTable extends StatelessWidget {
 class _Marker extends StatelessWidget {
   const _Marker(this.text);
   final String text;
+
+  static TextStyle style(AppPalette p) => AppFont.style(size: 11, weight: FontWeight.w800, color: p.ink, height: 1.2);
 
   @override
   Widget build(BuildContext context) {
@@ -380,10 +436,7 @@ class _Marker extends StatelessWidget {
         border: Border.all(color: p.ink),
         borderRadius: BorderRadius.circular(Radii.xs),
       ),
-      child: Text(
-        text,
-        style: AppFont.style(size: 11, weight: FontWeight.w800, color: p.ink, height: 1.2),
-      ),
+      child: Text(text, style: style(p)),
     );
   }
 }
@@ -412,7 +465,8 @@ class _FormBox extends StatelessWidget {
   }
 }
 
-/// The tapped team's results (provider `teamMatches`): opponent, W/L, margin.
+/// Row detail of the tapped team: the secondary columns (Tied, No result,
+/// Form) and its results (provider `teamMatches`): opponent, W/L, margin.
 class _TeamResults extends StatelessWidget {
   const _TeamResults({required this.row, required this.onClose});
   final PointsRow row;
@@ -421,18 +475,62 @@ class _TeamResults extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final k = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.2);
+    final label = AppText.meta;
+    final value = AppFont.style(size: 14, weight: FontWeight.w700, color: p.ink, tabularFigures: true, height: 1.25);
+    Widget stat(String name, String v, String key) => Row(
+      key: ValueKey(key),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(name, style: label),
+        const SizedBox(width: Spacing.xs),
+        Text(v, style: value),
+      ],
+    );
     return Container(
       key: ValueKey('series_points_results_${row.key}'),
-      color: p.surface,
+      decoration: BoxDecoration(
+        color: p.surface,
+        border: Border(bottom: BorderSide(color: p.hairline)),
+      ),
       padding: const EdgeInsets.fromLTRB(Spacing.lg, Spacing.sm, Spacing.sm, Spacing.sm),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Expanded(child: Text('${row.shortName} matches', style: AppFont.withWeight(AppText.name, FontWeight.w700))),
+              Expanded(
+                child: Text(
+                  row.name ?? row.shortName,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppFont.withWeight(AppText.name, FontWeight.w700),
+                ),
+              ),
               TextButton(key: const ValueKey('series_points_results_close'), onPressed: onClose, child: const Text('Close')),
             ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: Spacing.sm, bottom: Spacing.sm),
+            child: Wrap(
+              spacing: Spacing.lg,
+              runSpacing: Spacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                stat('Tied', row.tied, 'series_points_detail_tied'),
+                stat('No result', row.noResult, 'series_points_detail_nr'),
+                if (row.form.isNotEmpty)
+                  Row(
+                    key: const ValueKey('series_points_detail_form'),
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('Form', style: label),
+                      const SizedBox(width: Spacing.xs),
+                      for (final o in row.form) _FormBox(o, size: 18 * k),
+                    ],
+                  ),
+              ],
+            ),
           ),
           for (final r in row.results)
             Container(

@@ -29,7 +29,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(calls.toSet(), {'/match/m1/analytics', '/match/m1/scoring-rate', '/match/m1/boundaries'});
-    expect(find.text('BAN 1st'), findsWidgets);
+    expect(find.text('Bangladesh 1st inns'), findsWidgets);
     expect(find.text('4.63'), findsOneWidget);
     expect(find.text('3.95'), findsOneWidget);
     expect(find.text('66.5'), findsOneWidget);

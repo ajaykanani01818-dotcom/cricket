@@ -151,6 +151,32 @@ class SeriesDetailController extends ChangeNotifier {
 
   SeriesViewState state(SeriesView v) => _states[v]!;
 
+  (Object?, Object?, Object?)? _namedFor;
+  Object? _named;
+
+  /// The points table with full team names resolved from the fixtures (and
+  /// squads) already loaded for this series — no extra request. Until they
+  /// arrive the provider's short names show; the result is recomputed only
+  /// when one of the three inputs changes.
+  Object? get pointsData {
+    final pts = state(SeriesView.points).data;
+    final fx = state(SeriesView.fixtures).data;
+    final sq = state(SeriesView.squads).data;
+    final k = _namedFor;
+    if (k != null && identical(k.$1, pts) && identical(k.$2, fx) && identical(k.$3, sq)) return _named;
+    _namedFor = (pts, fx, sq);
+    _named = pts is List<PointsGroup>
+        ? withTeamNames(
+            pts,
+            SeriesTeamNames.from(
+              fixtures: fx is SeriesFixturesData ? fx : null,
+              squads: sq is List<SquadTeam> ? sq : null,
+            ),
+          )
+        : pts;
+    return _named;
+  }
+
   /// RN: reset everything when the route's seriesId changes.
   void resetFor(String newSeriesId, String? name) {
     seriesId = newSeriesId;

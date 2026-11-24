@@ -219,4 +219,63 @@ void main() {
     await t.pumpAndSettle();
     expect(r.state.uri.path, '/discover/players');
   });
+
+  testWidgets(
+    'Rankings preview: each format column opens Rankings on that format',
+    (t) async {
+      FakeApi(discoverFixtures);
+      final r = await pumpHub(t);
+      await t.pumpAndSettle();
+      for (final (label, code) in [
+        ('Test', 'TEST'),
+        ('ODI', 'ODI'),
+        ('T20', 'T20'),
+      ]) {
+        final col = find.byKey(
+          ValueKey('discover_rankings_${code.toLowerCase()}'),
+        );
+        expect(col, findsOneWidget);
+        expect(t.getSize(col).height, greaterThanOrEqualTo(48));
+        expect(find.bySemanticsLabel('Open Rankings, $label'), findsOneWidget);
+        // Tapping the numbers (not the heading) opens Rankings.
+        await t.tap(find.descendant(of: col, matching: find.text('116')));
+        await t.pumpAndSettle();
+        expect(r.state.uri.path, '/discover/rankings');
+        expect(r.state.uri.queryParameters['format'], code);
+        expect(find.text('page:rankings'), findsOneWidget);
+        r.go('/discover');
+        await t.pumpAndSettle();
+      }
+      // The team name opens it too.
+      await t.tap(find.text('India').first);
+      await t.pumpAndSettle();
+      expect(r.state.uri.queryParameters['format'], 'TEST');
+    },
+  );
+
+  testWidgets('series names and trending players are 48 dp links', (t) async {
+    FakeApi(discoverFixtures);
+    final r = await pumpHub(t);
+    await t.pumpAndSettle();
+    final link = find.byKey(const ValueKey('discover_series_j5C4a58'));
+    expect(t.getSize(link).height, greaterThanOrEqualTo(48));
+    expect(
+      find.bySemanticsLabel('Open series, Mens Cricket World Cup 2027'),
+      findsOneWidget,
+    );
+    // Tap the row's empty right side, not the text.
+    await t.tapAt(t.getRect(link).centerRight - const Offset(8, 0));
+    await t.pumpAndSettle();
+    expect(r.state.uri.path, '/discover/series-detail/j5C4a58');
+    r.pop();
+    await t.pumpAndSettle();
+    final tile = find.byKey(
+      const ValueKey('players_trending_6afb2b9c31bbe1ca56433a4a'),
+    );
+    expect(t.getSize(tile).height, greaterThanOrEqualTo(48));
+    expect(t.getSize(tile).width, greaterThanOrEqualTo(48));
+    await t.tap(tile);
+    await t.pumpAndSettle();
+    expect(r.state.uri.path, '/discover/player/ibrahim_zadran');
+  });
 }

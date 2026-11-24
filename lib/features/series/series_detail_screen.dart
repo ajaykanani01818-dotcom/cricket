@@ -308,7 +308,7 @@ class _DetailPageState extends State<_DetailPage> with AutomaticKeepAliveClientM
           onRefresh: refresh,
           child: switch (v) {
             SeriesView.fixtures => FixturesList(data: s.data, onMatch: widget.onMatch, onRefresh: refresh),
-            SeriesView.points => PointsTableList(data: s.data, onShowFixtures: showFixtures),
+            SeriesView.points => PointsTableList(data: c.pointsData, onShowFixtures: showFixtures),
             SeriesView.squads => SquadsList(data: s.data, onPlayer: widget.onPlayer),
             SeriesView.stats => StatsList(data: s.data, onPlayer: widget.onPlayer, onShowFixtures: showFixtures),
           },

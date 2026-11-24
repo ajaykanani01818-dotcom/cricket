@@ -61,10 +61,10 @@ void main() {
         onTap: () {},
         fullWidth: true,
         overBalls: const ['1', '4', 'WK', '6'],
-        overNumber: 5,
+        overNumber: 5, // provider 0-based index: the 6th over
       )));
       expect(find.byKey(const ValueKey('common_live_seam')), findsOneWidget);
-      expect(find.text('Over 5'), findsOneWidget);
+      expect(find.text('Over 6'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

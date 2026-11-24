@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/api/json.dart';
 import '../../core/motion/hero_tags.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/match_transform.dart';
@@ -10,6 +11,8 @@ import '../../core/widgets/pressable.dart';
 import '../../core/widgets/score_text.dart';
 import '../../core/widgets/seam_strip.dart';
 import 'match_parsing.dart';
+import 'match_seed.dart';
+import 'over_number.dart';
 
 const double liveCardWidth = 312;
 const double liveCardHeight = 188;
@@ -200,6 +203,11 @@ class LiveMatchCard extends StatelessWidget {
   /// Current-over ball labels ("0", "4", "WK", "1NB"...). Null = use the
   /// item's own `currentOver` when present.
   final List<String>? overBalls;
+
+  /// The provider's 0-based over index for [overBalls]
+  /// (`currentOver.overNumber`: 7 while the 8th over is bowled). The strip
+  /// label goes through [resolveOverNumber], the same rule as the Match
+  /// Centre, so it reads "Over 8".
   final int? overNumber;
 
   @override
@@ -211,7 +219,10 @@ class LiveMatchCard extends StatelessWidget {
     final id = match.id;
     final win = match.winnerSide;
     final balls = overBalls ?? match.currentOverBalls;
-    final overNo = overNumber ?? match.currentOverNumber;
+    final overNo = resolveOverNumber(
+      providerIndex: overNumber ?? match.currentOverNumber,
+      overs: _battingOvers(match),
+    );
 
     final meta = Row(
       children: [
@@ -263,7 +274,7 @@ class LiveMatchCard extends StatelessWidget {
             child: SeamStrip.labels(
               balls,
               key: const ValueKey('common_live_seam'),
-              overLabel: overNo == null ? 'This over' : 'Over $overNo',
+              overLabel: overLabel(overNo),
             ),
           );
 
@@ -317,7 +328,13 @@ class LiveMatchCard extends StatelessWidget {
       button: true,
       label: label.toString(),
       child: Pressable(
-        onTap: onTap,
+        onTap: onTap == null
+            ? null
+            : () {
+                // The Match Centre header opens on this payload.
+                MatchSeeds.put(match);
+                onTap!();
+              },
         borderRadius: radius,
         child: Container(
           width: fullWidth ? double.infinity : liveCardWidth,
@@ -338,6 +355,20 @@ class LiveMatchCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Overs of the side batting now: the last side in `inningsOrder` whose
+/// score carries overs; with no order, the only side with overs.
+String? _battingOvers(MatchSummary m) {
+  String? ov(String? s) => s == null ? null : splitScore(s).$2;
+  final t1 = ov(m.team1Score), t2 = ov(m.team2Score);
+  for (final k in J.list(m.raw['inningsOrder']).reversed) {
+    final key = J.str(k).toLowerCase();
+    if (key.startsWith('t1') && t1 != null) return t1;
+    if (key.startsWith('t2') && t2 != null) return t2;
+  }
+  if (t1 != null && t2 != null) return null;
+  return t1 ?? t2;
 }
 
 /// Legacy name: now a [LiveDot] driven by the shared pulse.

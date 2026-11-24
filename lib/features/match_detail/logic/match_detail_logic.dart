@@ -309,6 +309,12 @@ class TeamVM {
 
   /// Short code (data, kept uppercase) or the name.
   String get code => shortName ?? name;
+
+  /// The one naming rule of the Match Centre header, sticky bar and
+  /// situation line: the full team name. Provider `short_name`s are not
+  /// reliable codes ("Vipers" for Desert Vipers, "Sharjah" for Sharjah
+  /// Warriors), so they are never shown there.
+  String get displayName => name;
 }
 
 /// Weather as supplied; every field is optional (hidden when absent).

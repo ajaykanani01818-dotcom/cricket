@@ -142,7 +142,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('Over 61'), findsOneWidget);
+    expect(find.text('Over 62'), findsOneWidget);
     expect(find.text('UAE Bulls need 87 runs in 35 balls'), findsNWidgets(2));
     expect(find.byKey(const ValueKey('home_live_row_L2')), findsOneWidget);
     expect(find.byKey(const ValueKey('home_live_empty')), findsNothing);

@@ -124,23 +124,37 @@ class MatchCentreHeader extends StatelessWidget {
       Semantics(
         container: true,
         liveRegion: true,
-        label: '${team.name} ${cur.scoreText}${cur.overs != null ? ' after ${cur.overs} overs' : ''}',
-        child: Wrap(
-          spacing: Spacing.md,
-          runSpacing: Spacing.xs,
-          crossAxisAlignment: WrapCrossAlignment.end,
-          children: [
-            ExcludeSemantics(
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                MatchHero(tag: _logoTag(bat), child: TeamLogo(url: team.logo, name: team.name, size: 32)),
-                const SizedBox(width: Spacing.sm),
-                Text(team.code, style: AppFont.style(size: 20, weight: FontWeight.w700, width: 90, color: p.ink, height: 1.1)),
-              ]),
-            ),
-            MediaQuery(
-              data: MediaQuery.of(context).copyWith(textScaler: scaler),
-              child: LayoutBuilder(builder: (context, c) {
-                return ConstrainedBox(
+        label: '${team.displayName} ${cur.scoreText}${cur.overs != null ? ' after ${cur.overs} overs' : ''}',
+        // Full team name (up to 2 lines, ellipsis only when it truly does
+        // not fit) with the big score beside it, or on the next line when
+        // both do not fit the row.
+        child: LayoutBuilder(builder: (context, c) {
+          return Wrap(
+            spacing: Spacing.md,
+            runSpacing: Spacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ExcludeSemantics(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: c.maxWidth),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    MatchHero(tag: _logoTag(bat), child: TeamLogo(url: team.logo, name: team.name, size: 32)),
+                    const SizedBox(width: Spacing.sm),
+                    Flexible(
+                      child: Text(
+                        team.displayName,
+                        key: const ValueKey('match_detail_batting_name'),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppFont.style(size: 20, weight: FontWeight.w700, width: 90, color: p.ink, height: 1.15),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+              MediaQuery(
+                data: MediaQuery.of(context).copyWith(textScaler: scaler),
+                child: ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: c.maxWidth),
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
@@ -153,11 +167,11 @@ class MatchCentreHeader extends StatelessWidget {
                       animate: animateScore,
                     ),
                   ),
-                );
-              }),
-            ),
-          ],
-        ),
+                ),
+              ),
+            ],
+          );
+        }),
       ),
       if (figures.isNotEmpty) ...[
         const SizedBox(height: Spacing.xs),
@@ -185,7 +199,7 @@ class MatchCentreHeader extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.only(top: Spacing.xs),
           child: Text(
-            '${team.code} earlier: ${earlier.map((i) => i.scoreText).join(' & ')}',
+            '${team.displayName} earlier: ${earlier.map((i) => i.scoreText).join(' & ')}',
             style: AppText.meta.copyWith(color: p.inkMuted),
           ),
         ),
@@ -336,7 +350,16 @@ class MatchCentreHeader extends StatelessWidget {
       spacing: Spacing.sm,
       runSpacing: 2,
       crossAxisAlignment: WrapCrossAlignment.center,
-      children: [Text(large ? t.name : t.code, style: nameStyle), ?winner],
+      children: [
+        Text(
+          t.displayName,
+          key: ValueKey('match_detail_team_name_${s.name}'),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: nameStyle,
+        ),
+        ?winner,
+      ],
     );
     final scoreWidget = score == null
         ? null
@@ -503,15 +526,22 @@ class CollapsedScoreBar extends StatelessWidget {
 
   static const double height = 56;
 
-  String get primary {
+  /// (team name, "77/2 (7.1)") while a side is batting, else null.
+  (String, String)? get _batting {
     final cur = situation.current;
     final phase = situation.status.phase;
-    if (cur != null && phase != MatchPhase.completed && phase != MatchPhase.abandoned) {
-      final t = cur.side == TeamSide.team1 ? match.t1 : match.t2;
-      return '${t.code} ${cur.scoreText}${cur.overs != null && cur.overs!.isNotEmpty ? ' (${cur.overs})' : ''}';
-    }
-    if (phase == MatchPhase.completed && match.resultMessage != null) return match.resultMessage!;
-    return '${match.t1.code} v ${match.t2.code}';
+    if (cur == null || phase == MatchPhase.completed || phase == MatchPhase.abandoned) return null;
+    final t = cur.side == TeamSide.team1 ? match.t1 : match.t2;
+    return (t.displayName, '${cur.scoreText}${cur.overs != null && cur.overs!.isNotEmpty ? ' (${cur.overs})' : ''}');
+  }
+
+  /// The bar's text: "Desert Vipers 77/2 (7.1)", the result, or the teams.
+  /// Same naming rule as the header ([TeamVM.displayName]).
+  String get primary {
+    final b = _batting;
+    if (b != null) return '${b.$1} ${b.$2}';
+    if (situation.status.phase == MatchPhase.completed && match.resultMessage != null) return match.resultMessage!;
+    return '${match.t1.displayName} v ${match.t2.displayName}';
   }
 
   @override
@@ -525,13 +555,47 @@ class CollapsedScoreBar extends StatelessWidget {
       decoration: BoxDecoration(color: p.surface, border: Border(bottom: BorderSide(color: p.hairline))),
       child: Row(children: [
         Expanded(
-          child: Text(
-            primary,
-            key: const ValueKey('match_detail_collapsed_score'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: AppText.scoreRow.copyWith(color: p.ink),
-          ),
+          child: _batting == null
+              ? Text(
+                  primary,
+                  key: const ValueKey('match_detail_collapsed_score'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.scoreRow.copyWith(color: p.ink),
+                )
+              // Only the name gives way; the score always stays whole.
+              : Semantics(
+                  label: primary,
+                  excludeSemantics: true,
+                  child: Row(children: [
+                    Flexible(
+                      flex: 2,
+                      child: Text(
+                        _batting!.$1,
+                        key: const ValueKey('match_detail_collapsed_name'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppFont.style(size: 15, weight: FontWeight.w700, color: p.ink, height: 1.2),
+                      ),
+                    ),
+                    const SizedBox(width: Spacing.sm),
+                    // Large text on a narrow phone: the score scales down
+                    // rather than losing digits.
+                    Flexible(
+                      flex: 3,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          _batting!.$2,
+                          key: const ValueKey('match_detail_collapsed_score'),
+                          maxLines: 1,
+                          style: AppText.scoreRow.copyWith(color: p.ink),
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
         ),
         const SizedBox(width: Spacing.sm),
         if (situation.status.phase != MatchPhase.completed) StatusTag(status: situation.status, dense: true),

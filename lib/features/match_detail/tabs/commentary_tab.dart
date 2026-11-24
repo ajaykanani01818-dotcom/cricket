@@ -5,6 +5,7 @@ import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/shimmer_box.dart';
 import '../logic/commentary_controller.dart';
 import '../logic/match_detail_logic.dart';
+import '../logic/team_names.dart';
 import '../widgets/md_ui.dart';
 
 /// Commentary tab (research §3.5): reverse-chronological feed, ball rows
@@ -12,8 +13,11 @@ import '../widgets/md_ui.dart';
 /// key-moment filters. Returns a SLIVER so long feeds build lazily.
 /// State lives in [CommentaryController] (owned by the screen).
 class MatchCommentaryTabSliver extends StatelessWidget {
-  const MatchCommentaryTabSliver({super.key, required this.controller});
+  const MatchCommentaryTabSliver({super.key, required this.controller, this.teams = const []});
   final CommentaryController controller;
+
+  /// Match teams (header), so innings chips carry the same full names.
+  final List<TeamVM> teams;
 
   @override
   Widget build(BuildContext context) {
@@ -53,7 +57,7 @@ class MatchCommentaryTabSliver extends StatelessWidget {
 
         final items = c.visible;
         return SliverMainAxisGroup(slivers: [
-          SliverToBoxAdapter(child: _Filters(controller: c)),
+          SliverToBoxAdapter(child: _Filters(controller: c, names: TeamNames(teams))),
           if (items.isEmpty)
             SliverToBoxAdapter(
               child: Padding(
@@ -114,8 +118,9 @@ class MatchCommentaryTabSliver extends StatelessWidget {
 }
 
 class _Filters extends StatelessWidget {
-  const _Filters({required this.controller});
+  const _Filters({required this.controller, required this.names});
   final CommentaryController controller;
+  final TeamNames names;
 
   @override
   Widget build(BuildContext context) {
@@ -125,7 +130,7 @@ class _Filters extends StatelessWidget {
           padding: const EdgeInsets.only(right: Spacing.sm),
           child: ChoiceChip(
             key: ValueKey(key),
-            label: Text(label),
+            label: MdChipLabel(label),
             selected: active,
             onSelected: (_) => onTap(),
             showCheckmark: false,
@@ -153,7 +158,7 @@ class _Filters extends StatelessWidget {
             child: Row(children: [
               chip('match_detail_commentary_team_all', 'All innings', c.team == 'all', () => c.setTeam('all')),
               for (final t in c.teams)
-                chip('match_detail_commentary_team_$t', inningsChipLabel(t, c.firstPage), c.team == t, () => c.setTeam(t)),
+                chip('match_detail_commentary_team_$t', inningsChipLabel(t, c.firstPage, names), c.team == t, () => c.setTeam(t)),
             ]),
           ),
       ]),
@@ -161,13 +166,29 @@ class _Filters extends StatelessWidget {
   }
 }
 
-/// "RSA 1st innings" from "t1_1".
-String inningsChipLabel(String inningsIndex, CommentaryPage? page) {
-  final name = commentaryTeamName(inningsIndex, page);
+/// "Sharjah Warriors 1st inns" from "t1_1": the commentary payload's team
+/// name mapped onto the match header's full name (the Match Centre naming
+/// rule). Without commentary team names, "t1"/"t2" fall back to the match
+/// detail's t1/t2 (same provider keys).
+String inningsChipLabel(String inningsIndex, CommentaryPage? page, [TeamNames names = const TeamNames()]) {
+  final side = inningsIndex.contains('t1')
+      ? 0
+      : inningsIndex.contains('t2')
+          ? 1
+          : -1;
+  final raw = commentaryTeamName(inningsIndex, page);
+  final hasPageName = page != null && page.hasTeams && side >= 0 && (side == 0 ? page.team1Name : page.team2Name) != null;
+  final String name;
+  if (hasPageName) {
+    name = names.resolve(name: raw, fallback: raw);
+  } else if (side >= 0 && side < names.teams.length && names.teams[side].known) {
+    name = names.teams[side].displayName;
+  } else {
+    name = raw;
+  }
   final n = int.tryParse(inningsIndex.split('_').last);
   if (n == null) return name;
-  final ord = switch (n) { 1 => '1st', 2 => '2nd', 3 => '3rd', _ => '${n}th' };
-  return '$name $ord innings';
+  return inningsChip(name, n);
 }
 
 /// One feed row: info note, or ball row (+ over-end card above the over's

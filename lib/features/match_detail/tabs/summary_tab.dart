@@ -5,7 +5,9 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/net_image.dart';
 import '../logic/match_detail_logic.dart';
 import '../logic/match_state.dart';
+import '../logic/team_names.dart';
 import '../widgets/md_ui.dart';
+import 'scorecard_tab.dart' show inningTeamName;
 import 'tab_scorecard_parse.dart';
 
 /// Summary tab (research §3.3, PRD §8.4): players at the crease, partnership
@@ -263,8 +265,17 @@ class MatchSummaryTab extends StatelessWidget {
     }
     final sc = scorecard;
     if (sc != null && sc.hasInnings) {
+      final names = TeamNames([match.t1, match.t2]);
+      final teams = [for (final inn in sc.innings) inningTeamName(inn, names)];
+      final nums = inningsNumbers(teams);
+      final multi = nums.any((n) => n > 1);
       for (var i = 0; i < sc.innings.length; i++) {
-        out.add(_InningsDigest(key: ValueKey('match_detail_digest_$i'), inning: sc.innings[i], index: i));
+        out.add(_InningsDigest(
+          key: ValueKey('match_detail_digest_$i'),
+          inning: sc.innings[i],
+          index: i,
+          title: inningsTitle(teams[i], nums[i], multi: multi),
+        ));
       }
     } else {
       out.add(_message(context, 'A detailed scorecard is not available for this match.'));
@@ -340,9 +351,12 @@ class _MomCard extends StatelessWidget {
 /// Completed match: per innings total + top two batters and bowlers
 /// (sorted from the real scorecard rows; nothing computed beyond that).
 class _InningsDigest extends StatelessWidget {
-  const _InningsDigest({super.key, required this.inning, required this.index});
+  const _InningsDigest({super.key, required this.inning, required this.index, required this.title});
   final ScInning inning;
   final int index;
+
+  /// "Sharjah Warriors innings" (full name; ordinal when a side bats twice).
+  final String title;
 
   @override
   Widget build(BuildContext context) {
@@ -356,7 +370,7 @@ class _InningsDigest extends StatelessWidget {
     final total = inning.runs == '-' ? null : (inning.wickets == '10' || inning.wickets == '-' ? inning.runs : '${inning.runs}/${inning.wickets}');
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       MdSectionTitle(
-        '${inning.shortName ?? inning.teamName} innings',
+        title,
         trailing: total == null
             ? null
             : Text('$total${inning.overs != '-' ? ' (${inning.overs})' : ''}', style: AppText.scoreRow.copyWith(color: p.ink)),

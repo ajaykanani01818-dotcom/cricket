@@ -7,6 +7,7 @@ import '../../core/widgets/live_pill.dart';
 import 'countdown_timer.dart';
 import 'live_match_card.dart';
 import 'match_parsing.dart';
+import 'match_seed.dart';
 import 'match_time.dart';
 
 /// "Abu Dhabi T10 League 2026, T10" (series and format; no middle dots).
@@ -153,7 +154,13 @@ class MatchRow extends StatelessWidget {
       button: onTap != null,
       label: sem.toString(),
       child: InkWell(
-        onTap: onTap,
+        onTap: onTap == null
+            ? null
+            : () {
+                // The Match Centre header opens on this payload.
+                MatchSeeds.put(m);
+                onTap!();
+              },
         child: Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: Spacing.lg,

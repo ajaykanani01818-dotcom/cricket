@@ -142,7 +142,7 @@ bool _prefix(List<Ball> a, List<Ball> b) {
 
 /// The Seam strip: this over's balls as beads on a dashed seam arc.
 ///
-/// Encoding (never colour-only): dot = small neutral bead; 1-3 (and 5) =
+/// Encoding (never colour-only): dot = solid neutral pip in a faint ring; 1-3 (and 5) =
 /// neutral bead with the digit; 4 = brandText ring; 6 = solid brand bead with
 /// an onBrand digit; W = inverted ink bead with squarer corners; extras =
 /// dashed outline + "wd"/"nb"/"b"/"lb" and a runs superscript. Each bead is
@@ -294,6 +294,36 @@ class _SeamStripState extends State<SeamStrip>
   }
 }
 
+/// Dot-ball bead tokens, shared by the strip and the Match Centre's
+/// single-ball bead. A dot is a faint slot ring with a solid pip: the pip
+/// is [dotPip] (>= 3:1 on surface in both themes, so it reads on the dark
+/// Home card) and it stays quieter than a run bead (no digit, a thinner,
+/// fainter ring).
+abstract final class SeamTokens {
+  /// Pip radius as a fraction of the bead radius.
+  static const double dotPipFactor = 0.4;
+
+  /// Slot ring radius as a fraction of the bead radius (run beads: 0.86).
+  static const double dotRingFactor = 0.86;
+
+  static Color dotPip(AppPalette p) => p.inkMuted;
+
+  static Color dotRing(AppPalette p) =>
+      p.inkMuted.withValues(alpha: p.isDark ? 0.4 : 0.3);
+
+  static void paintDot(Canvas canvas, Offset c, double r, AppPalette p) {
+    canvas.drawCircle(
+      c,
+      r * dotRingFactor,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = dotRing(p),
+    );
+    canvas.drawCircle(c, r * dotPipFactor, Paint()..color = dotPip(p));
+  }
+}
+
 /// Paints the seam and beads. Public for golden/unit tests.
 class SeamPainter extends CustomPainter {
   SeamPainter({
@@ -373,7 +403,7 @@ class SeamPainter extends CustomPainter {
     Color textColor = p.ink;
     switch (b.kind) {
       case BallKind.dot:
-        canvas.drawCircle(c, r * 0.32, fill..color = p.inkMuted);
+        SeamTokens.paintDot(canvas, c, r, p);
         return;
       case BallKind.runs:
         canvas.drawCircle(c, r * 0.86, fill..color = p.surface);

@@ -10,8 +10,10 @@ import 'core/widgets/empty_state.dart';
 import 'features/startup/startup_screens.dart';
 
 /// Root widget. Launches straight into the router (Home), no onboarding.
-/// On a cold start ([showIntro]) the ≤1.4 s brand intro plays on top of the
-/// already-building Home ([StartupIntroHost]), then fades into it. Theme follows [ThemeController] (System / Light /
+/// On a cold start ([showIntro]) the brand intro ([introLaunch] full: first
+/// cold start of the day) or a ≤250 ms splash fade ([IntroLaunch.skipped])
+/// sits on top of the already-building Home ([StartupIntroHost]). Theme
+/// follows [ThemeController] (System / Light /
 /// Dark); switching rebuilds the MaterialApp but never the router, so every
 /// tab keeps its navigation stack.
 class CrickbexApp extends StatefulWidget {
@@ -21,6 +23,7 @@ class CrickbexApp extends StatefulWidget {
     this.themeController,
     this.requireEnv = true,
     this.showIntro = false,
+    this.introLaunch = IntroLaunch.full,
     this.introFreezeAt,
   });
 
@@ -35,6 +38,9 @@ class CrickbexApp extends StatefulWidget {
 
   /// Play the animated brand intro over Home (main.dart: cold start).
   final bool showIntro;
+
+  /// Full intro or the short fade (main.dart decides via [introPolicy]).
+  final IntroLaunch introLaunch;
 
   /// Screenshot aid: hold the intro at this time (see [StartupIntroHost]).
   final Duration? introFreezeAt;
@@ -91,6 +97,7 @@ class _CrickbexAppState extends State<CrickbexApp> {
         // Version gate + rating prompt sit above every route.
         builder: (context, child) => StartupIntroHost(
           enabled: widget.showIntro,
+          launch: widget.introLaunch,
           freezeAt: widget.introFreezeAt,
           child: PaletteSync(
             child: AppChrome(child: child ?? const SizedBox.shrink()),
