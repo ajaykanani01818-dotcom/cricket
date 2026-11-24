@@ -72,8 +72,6 @@ dev_dependencies:
 flutter:
   assets:
     - assets/brand/
-    - assets/images/
-    - assets/hero/
     - assets/video/
 
   # Archivo variable font (OFL, assets/fonts/Archivo-OFL.txt), subset to Latin
