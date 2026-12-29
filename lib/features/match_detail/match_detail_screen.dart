@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:go_router/go_router.dart';
 
@@ -10,6 +12,7 @@ import '../../core/api/json.dart';
 import '../../core/motion/motion.dart';
 import '../../core/router/app_nav.dart';
 import '../../core/services/cricket_services.dart';
+import '../../core/sound/match_sounds.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/seam_strip.dart';
 import '../ads/ads.dart';
@@ -27,16 +30,20 @@ import 'tabs/scorecard_tab.dart';
 import 'tabs/stats_tab.dart';
 import 'tabs/summary_tab.dart';
 import 'tabs/tab_scorecard_parse.dart';
+import 'widgets/ball_celebration.dart';
 import 'widgets/match_detail_shimmer.dart';
 import 'widgets/match_header.dart';
+import 'widgets/md_ui.dart';
 import 'widgets/over_strip.dart';
 
 /// Match Centre tabs, in a fixed order that never changes (research §1).
 enum MatchTab {
+  live('Live'),
   summary('Summary'),
   commentary('Commentary'),
   scorecard('Scorecard'),
   stats('Stats'),
+  squads('Squads'),
   info('Info');
 
   const MatchTab(this.label);
@@ -146,6 +153,10 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
   String? _bandText;
   int _bandId = 0;
 
+  /// Celebration overlay for a new four / six / wicket (null when idle).
+  BallMoment? _moment;
+  int _momentId = 0;
+
   bool _navBusy = false;
   bool _reviewLogged = false;
 
@@ -173,6 +184,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
   @override
   void initState() {
     super.initState();
+    MatchSounds.instance.init();
     _livePoller = Poller(
       interval: widget.livePollInterval,
       visibility: _visibility,
@@ -238,6 +250,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
       _restoreMinExtent = 0;
       _derivedFor = null;
       _bandText = null;
+      _moment = null;
       _animateScore = false;
       _headerH.value = 0;
       _tab = MatchTab.summary;
@@ -381,9 +394,22 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
         _live = next;
         if (next.battingPair.isNotEmpty) _lastBattingPair = next.battingPair;
         _animateScore = change.$1 == SeamChange.oneNew;
-        if (change.$1 == SeamChange.oneNew && change.$2 != null && Ball.parse(change.$2).kind == BallKind.wicket) {
+        final kind = change.$1 == SeamChange.oneNew && change.$2 != null ? Ball.parse(change.$2).kind : null;
+        if (kind == BallKind.wicket) {
           _bandText = _wicketText(next);
           _bandId++;
+        }
+        final moment = switch (kind) {
+          BallKind.four => BallMoment.four,
+          BallKind.six => BallMoment.six,
+          BallKind.wicket => BallMoment.wicket,
+          _ => null,
+        };
+        if (moment != null) {
+          _moment = moment;
+          _momentId++;
+          MatchSounds.instance.play(moment);
+          _haptic(moment);
         }
       });
       // The roll flag applies to this frame only.
@@ -538,6 +564,24 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
 
   // ───────────────────────────── tabs ─────────────────────────────
 
+  /// A short buzz with the celebration (follows the phone's haptics setting).
+  void _haptic(BallMoment m) {
+    (m == BallMoment.four ? HapticFeedback.mediumImpact() : HapticFeedback.heavyImpact()).ignore();
+  }
+
+  int _debugMomentIndex = 0;
+
+  void _debugCelebrate() {
+    final moment = BallMoment.values[_debugMomentIndex++ % BallMoment.values.length];
+    debugPrint('[Celebration] debug preview: ${moment.name}');
+    setState(() {
+      _moment = moment;
+      _momentId++;
+    });
+    MatchSounds.instance.play(moment);
+    _haptic(moment);
+  }
+
   void _selectTab(MatchTab tab) {
     if (tab == _tab) return;
     // Keep the header where it is: if the user had collapsed it, the new
@@ -651,14 +695,21 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
     _derive(m);
 
     // Summary only exists for a completed match (before that it is empty:
-    // the live view is on Commentary / Scorecard). If the open tab is Summary
-    // and the match is not completed, land on Commentary instead.
+    // the live view is on Commentary / Scorecard). A match that has not
+    // started has nothing to score or comment on yet, so it shows only Info
+    // (venue, toss) and Squads. If the open tab is not available (Summary on
+    // a live match; anything but Info / Squads before the start), land on
+    // Info (not started) or Commentary (in play).
     final showSummary = m.isMatchWon;
-    final tabs = [for (final t in MatchTab.values) if (t != MatchTab.summary || showSummary) t];
-    if (!showSummary && _tab == MatchTab.summary) {
-      // Not started: there is no commentary yet, so open on Info (venue,
-      // toss, squads). In play: Commentary.
-      final land = m.matchStatus.phase == MatchPhase.upcoming ? MatchTab.info : MatchTab.commentary;
+    final notStarted = m.matchStatus.phase == MatchPhase.upcoming;
+    final tabs = notStarted
+        ? const [MatchTab.info, MatchTab.squads]
+        : [
+            for (final t in MatchTab.values)
+              if ((t != MatchTab.summary || showSummary) && (t != MatchTab.live || m.matchStatus.inPlay)) t,
+          ];
+    if (!tabs.contains(_tab)) {
+      final land = notStarted ? MatchTab.info : (m.matchStatus.inPlay ? MatchTab.live : MatchTab.commentary);
       _tab = land;
       _visited.add(land);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -755,7 +806,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
         SliverPadding(
           padding: EdgeInsets.symmetric(horizontal: side + Spacing.lg),
           sliver: SliverMainAxisGroup(slivers: [
-            if (_tab == MatchTab.summary)
+            if (_tab == MatchTab.summary || _tab == MatchTab.live)
               SliverToBoxAdapter(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   MatchSummaryTab(
@@ -766,6 +817,7 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                     overs: _overs,
                     scorecard: _scView,
                     loadingLive: _loadingLive,
+                    liveTab: _tab == MatchTab.live,
                     momInfo: _momInfo,
                     momLoading: _momLoading,
                     onMomTap: m.momKey.isEmpty ? null : () => _guardedNav(() => AppNav.player<void>(context, m.momKey, player: _momInfo)),
@@ -792,8 +844,16 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
             ),
             keepAlive(MatchTab.stats, MatchStatsTab(matchId: widget.matchId, isLive: inPlay, service: _matches, scorecard: _scView, teams: [m.t1, m.t2])),
             keepAlive(
+              MatchTab.squads,
+              Column(
+                key: const ValueKey('match_detail_squads_tab'),
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [const MdSectionTitle('Playing XI'), lineups],
+              ),
+            ),
+            keepAlive(
               MatchTab.info,
-              MatchInfoTab(match: m, situation: situation, lineups: lineups, onSeriesTap: _seriesTap(m)),
+              MatchInfoTab(match: m, situation: situation, onSeriesTap: _seriesTap(m)),
             ),
           ]),
         ),
@@ -813,11 +873,16 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
       body: SafeArea(
         bottom: false,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          _TopBar(
-            onBack: _goBack,
-            title: m.seriesName.isEmpty ? null : m.seriesName,
-            onTitleTap: _seriesTap(m),
-            side: side,
+          GestureDetector(
+            // Debug builds only: long-press the top bar to preview the next
+            // celebration + sound (four → six → wicket). Stripped in release.
+            onLongPress: kDebugMode ? _debugCelebrate : null,
+            child: _TopBar(
+              onBack: _goBack,
+              title: m.seriesName.isEmpty ? null : m.seriesName,
+              onTitleTap: _seriesTap(m),
+              side: side,
+            ),
           ),
           Expanded(
             child: Stack(fit: StackFit.expand, children: [
@@ -863,6 +928,16 @@ class _MatchDetailScreenState extends State<MatchDetailScreen> {
                       ),
                     );
                   },
+                ),
+              if (_moment != null)
+                Positioned.fill(
+                  child: BallCelebration(
+                    key: ValueKey('celebration_$_momentId'),
+                    moment: _moment!,
+                    onDone: () {
+                      if (mounted) setState(() => _moment = null);
+                    },
+                  ),
                 ),
             ]),
           ),

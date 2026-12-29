@@ -26,6 +26,7 @@ class MatchSummaryTab extends StatelessWidget {
     required this.loadingLive,
     this.momInfo,
     this.momLoading = false,
+    this.liveTab = false,
     this.onMomTap,
     this.onSeeCommentary,
     this.onSeeInfo,
@@ -42,6 +43,10 @@ class MatchSummaryTab extends StatelessWidget {
   final bool loadingLive;
   final JsonMap? momInfo;
   final bool momLoading;
+
+  /// The in-play "Live" tab: who is batting and bowling right now, then the
+  /// last 10 balls. Same data as the in-play summary, laid out for glancing.
+  final bool liveTab;
   final VoidCallback? onMomTap;
   final VoidCallback? onSeeCommentary;
   final VoidCallback? onSeeInfo;
@@ -89,7 +94,7 @@ class MatchSummaryTab extends StatelessWidget {
         if (children.isEmpty) children.add(_message(context, 'Match status is not available yet.'));
     }
     return Column(
-      key: const ValueKey('match_detail_summary_tab'),
+      key: ValueKey(liveTab ? 'match_detail_live_tab' : 'match_detail_summary_tab'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: children,
     );
@@ -119,7 +124,7 @@ class MatchSummaryTab extends StatelessWidget {
     final bowler = live?.bowler;
 
     if (batters.isNotEmpty || bowler != null) {
-      out.add(const MdSectionTitle('At the crease', padding: EdgeInsets.fromLTRB(0, Spacing.lg, 0, Spacing.sm)));
+      out.add(MdSectionTitle(liveTab ? 'Batting now' : 'At the crease', padding: const EdgeInsets.fromLTRB(0, Spacing.lg, 0, Spacing.sm)));
       if (batters.isNotEmpty) {
         out.add(NumTable(
           key: const ValueKey('match_detail_batting'),
@@ -132,8 +137,10 @@ class MatchSummaryTab extends StatelessWidget {
                 return NumRow(
                   key: ValueKey('bat_${b.key}'),
                   name: b.name,
-                  leading: onStrike ? Icon(Icons.sports_cricket, size: 15, color: p.ink) : null,
-                  tags: [if (onStrike) const MdTag('on strike', strong: true)],
+                  leading: onStrike || liveTab ? Icon(Icons.sports_cricket, size: 15, color: onStrike ? p.brand : p.inkMuted) : null,
+                  tags: [
+                    if (onStrike) const MdTag('on strike', strong: true) else if (liveTab) const MdTag('batting'),
+                  ],
                   values: [b.runs, b.balls, b.fours, b.sixes, b.strikeRate],
                   strongValue: 0,
                   semanticsLabel:
@@ -144,7 +151,9 @@ class MatchSummaryTab extends StatelessWidget {
         ));
       }
       if (bowler != null) {
-        out.add(const SizedBox(height: Spacing.md));
+        out.add(liveTab
+            ? const MdSectionTitle('Bowling now', padding: EdgeInsets.fromLTRB(0, Spacing.lg, 0, Spacing.sm))
+            : const SizedBox(height: Spacing.md));
         out.add(NumTable(
           key: const ValueKey('match_detail_bowling'),
           nameHeader: 'Bowler',
@@ -153,6 +162,8 @@ class MatchSummaryTab extends StatelessWidget {
             NumRow(
               key: ValueKey('bowl_${bowler.key}'),
               name: bowler.name,
+              leading: liveTab ? Icon(Icons.sports_baseball, size: 15, color: p.brand) : null,
+              tags: [if (liveTab) const MdTag('bowling', strong: true)],
               values: [bowler.overs, bowler.maidens, bowler.runs, bowler.wickets, bowler.economy],
               strongValue: 3,
               semanticsLabel:
@@ -192,7 +203,7 @@ class MatchSummaryTab extends StatelessWidget {
       out.addAll(facts);
     }
 
-    final previous = overs.skip(1).toList(); // index 0 is in the header strip
+    final previous = liveTab ? const <OverView>[] : overs.skip(1).toList(); // index 0 is in the header strip
     if (previous.isNotEmpty) {
       out.add(const MdSectionTitle('Recent overs'));
       out.add(Column(
@@ -202,10 +213,10 @@ class MatchSummaryTab extends StatelessWidget {
       ));
     }
 
-    final latest = (live?.commentaryBalls ?? const <CommentaryBall>[]).take(4).toList();
+    final latest = (live?.commentaryBalls ?? const <CommentaryBall>[]).take(liveTab ? 10 : 4).toList();
     if (latest.isNotEmpty) {
       out.add(MdSectionTitle(
-        'Latest',
+        liveTab ? 'Last 10 balls' : 'Latest',
         trailing: onSeeCommentary == null
             ? null
             : TextButton(

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'app.dart';
 import 'core/network/network_status.dart';
 import 'core/services/cricket_services.dart';
+import 'core/sound/match_sounds.dart';
 import 'core/theme/theme_controller.dart';
 import 'features/ads/ads.dart';
 import 'features/startup/startup_screens.dart';
@@ -41,6 +42,8 @@ Future<void> main() async {
     NetworkStatus.instance.start(),
     if (intro) IntroAssets.warmUp(),
   ]);
+  // Sound on/off preference (not awaited: never delays the first frame).
+  MatchSounds.instance.init();
   // Warm DNS/TLS to the API while the intro plays (result ignored).
   MatchService.instance.getLiveMatches().then((_) {}, onError: (_) {});
   runApp(

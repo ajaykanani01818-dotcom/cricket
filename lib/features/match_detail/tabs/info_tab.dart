@@ -6,13 +6,12 @@ import '../widgets/match_header.dart' show localStartLabel;
 import '../widgets/md_ui.dart';
 
 /// Info tab (research §3.8, PRD §8.4): match facts, weather when supplied,
-/// how the target was worked out, then the line-ups ([lineups], gated by
-/// the screen). Officials are not in our data, so they are not shown.
+/// how the target was worked out. Line-ups live in their own Squads tab.
+/// Officials are not in our data, so they are not shown.
 class MatchInfoTab extends StatelessWidget {
-  const MatchInfoTab({super.key, required this.match, required this.situation, required this.lineups, this.onSeriesTap});
+  const MatchInfoTab({super.key, required this.match, required this.situation, this.onSeriesTap});
   final MatchDetailVM match;
   final MatchSituation situation;
-  final Widget lineups;
   final VoidCallback? onSeriesTap;
 
   @override
@@ -62,8 +61,6 @@ class MatchInfoTab extends StatelessWidget {
             ],
           ),
         ],
-        const MdSectionTitle('Playing XI'),
-        lineups,
       ],
     );
   }

@@ -36,7 +36,7 @@ native splash goes straight to Home.
 
 ## Settings, legal and contact
 - Appearance: System (default), Light, Dark; applied instantly and persisted.
-- Support: ajaykanani01818@gmail.com (feedback subject "Cric Ticker Feedback").
+- Support: crictickerscore@gmail.com (feedback subject "Cric Ticker Feedback").
 - Privacy policy and terms of use are rendered in the app with the same wording
   as the hosted pages, plus an "Open on web" link:
   - Website: https://ajaykanani01818-dotcom.github.io/cricket/

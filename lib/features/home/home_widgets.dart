@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/match_transform.dart';
@@ -233,5 +236,153 @@ class SeriesChip extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+
+/// Live matches as a horizontal, swipeable carousel: one card per page with
+/// a peek of the next, page dots below. The height follows the visible
+/// card (cards have natural heights) and blends while swiping.
+class LiveCarousel extends StatefulWidget {
+  const LiveCarousel({
+    super.key,
+    required this.itemCount,
+    required this.itemBuilder,
+  });
+
+  final int itemCount;
+  final Widget Function(BuildContext context, int index) itemBuilder;
+
+  @override
+  State<LiveCarousel> createState() => _LiveCarouselState();
+}
+
+class _LiveCarouselState extends State<LiveCarousel> {
+  final _ctrl = PageController(viewportFraction: 0.93);
+  final _heights = <int, double>{};
+  double _pos = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl.addListener(() {
+      final v = _ctrl.hasClients ? (_ctrl.page ?? 0) : 0.0;
+      if (v != _pos) setState(() => _pos = v);
+    });
+  }
+
+  @override
+  void didUpdateWidget(LiveCarousel old) {
+    super.didUpdateWidget(old);
+    _heights.removeWhere((i, _) => i >= widget.itemCount);
+    if (_pos > widget.itemCount - 1) _pos = math.max(0, widget.itemCount - 1.0);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _report(int i, double h) {
+    if (_heights[i] == h) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _heights[i] != h) setState(() => _heights[i] = h);
+    });
+  }
+
+  double? _height() {
+    final lo = _pos.floor().clamp(0, widget.itemCount - 1);
+    final hi = _pos.ceil().clamp(0, widget.itemCount - 1);
+    final a = _heights[lo], b = _heights[hi];
+    if (a == null && b == null) return _heights.values.firstOrNull;
+    if (a == null || b == null) return a ?? b;
+    return a + (b - a) * (_pos - lo);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final n = widget.itemCount;
+    if (n == 1) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Spacing.lg),
+        child: widget.itemBuilder(context, 0),
+      );
+    }
+    final p = context.palette;
+    final current = _pos.round().clamp(0, n - 1);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          // Until the first card is measured, a typical live card height.
+          height: _height() ?? 190,
+          child: PageView.builder(
+            key: const ValueKey('home_live_carousel'),
+            controller: _ctrl,
+            itemCount: n,
+            itemBuilder: (context, i) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Spacing.xs),
+              child: OverflowBox(
+                alignment: Alignment.topCenter,
+                minHeight: 0,
+                maxHeight: double.infinity,
+                child: _SizeReporter(
+                  onHeight: (h) => _report(i, h),
+                  child: widget.itemBuilder(context, i),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: Spacing.sm),
+        Semantics(
+          label: 'Live match ${current + 1} of $n',
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var i = 0; i < n; i++)
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  width: i == current ? 18 : 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: i == current ? p.brand : p.hairline,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Reports its child's laid-out height after every layout.
+class _SizeReporter extends SingleChildRenderObjectWidget {
+  const _SizeReporter({required this.onHeight, super.child});
+
+  final ValueChanged<double> onHeight;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderSizeReporter(onHeight);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderSizeReporter r) =>
+      r.onHeight = onHeight;
+}
+
+class _RenderSizeReporter extends RenderProxyBox {
+  _RenderSizeReporter(this.onHeight);
+
+  ValueChanged<double> onHeight;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    onHeight(size.height);
   }
 }

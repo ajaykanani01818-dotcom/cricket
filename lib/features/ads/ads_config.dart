@@ -118,10 +118,10 @@ class AdsConfig {
   }
 
   /// When false: no AdMob init, no ad requests.
-  /// TEMPORARILY DISABLED: all ads off until the owner asks to re-enable.
-  /// Remote config cannot turn this back on while [adsHardDisabled] is true.
-  /// A plain static (not const) only so tests can switch it off; the
-  /// production value stays true.
+  /// OFF (24 Nov 2026): no ads in the app for now. To show test ads again set
+  /// this to false (see `adMode` in ad_unit_ids.dart). Live ads need the
+  /// owner's own AdMob account first.
+  /// A plain static (not const) only so tests can switch it off.
   static bool adsHardDisabled = true;
   bool masterEnabled = !adsHardDisabled;
 

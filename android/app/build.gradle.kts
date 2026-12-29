@@ -61,7 +61,11 @@ android {
             manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
         }
         release {
-            manifestPlaceholders["admobAppId"] = "ca-app-pub-4606250338441432~6523566345"
+            isMinifyEnabled = true
+            isShrinkResources = false
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Google sample AdMob app id (TEST ads) until the owner's Cric Ticker AdMob account exists.
+            manifestPlaceholders["admobAppId"] = "ca-app-pub-3940256099942544~3347511713"
             signingConfig = if (hasReleaseKey) {
                 signingConfigs.getByName("release")
             } else {

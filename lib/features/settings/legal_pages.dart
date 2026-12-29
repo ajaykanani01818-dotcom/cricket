@@ -111,11 +111,6 @@ class AboutUsScreen extends StatelessWidget {
     final p = context.palette;
     return LegalPageLayout(
       title: 'About ${Brand.appName}',
-      footer: OpenOnWebLink(
-        key: const ValueKey('about_website'),
-        url: Brand.websiteUrl,
-        label: 'Visit the website',
-      ),
       children: [
         Column(
           key: const ValueKey('about_content'),

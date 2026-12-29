@@ -226,14 +226,14 @@ void main() {
         final sel = tester.widget<SelectableText>(
           find.byKey(const ValueKey('settings_email_text')),
         );
-        expect(sel.data, 'ajaykanani01818@gmail.com');
-        expect(Brand.supportEmail, 'ajaykanani01818@gmail.com');
+        expect(sel.data, 'crictickerscore@gmail.com');
+        expect(Brand.supportEmail, 'crictickerscore@gmail.com');
 
         await tester.tap(find.byKey(const ValueKey('settings_email_send')));
         await tester.pump();
         expect(
           opened.single.toString(),
-          'mailto:ajaykanani01818@gmail.com?subject=Cric%20Ticker%20Feedback',
+          'mailto:crictickerscore@gmail.com?subject=Cric%20Ticker%20Feedback',
         );
 
         await scrollTo(tester, find.byKey(const ValueKey('settings_feedback')));
@@ -241,7 +241,7 @@ void main() {
         await tester.pump();
         expect(
           opened.last.toString(),
-          'mailto:ajaykanani01818@gmail.com?subject=Cric%20Ticker%20Feedback',
+          'mailto:crictickerscore@gmail.com?subject=Cric%20Ticker%20Feedback',
         );
       },
     );
@@ -470,7 +470,7 @@ void main() {
         'We do not sell your personal information.',
         'The app may display ads served by Google AdMob.',
         'Cric Ticker is a general-audience sports app and is not directed at children under 13.',
-        'Questions or requests about privacy: ajaykanani01818@gmail.com',
+        'Questions or requests about privacy: crictickerscore@gmail.com',
       ]) {
         expect(text, contains(s));
       }
@@ -492,7 +492,7 @@ void main() {
         'Cricket data comes from third-party sources and may be delayed, incomplete or occasionally wrong.',
         'Cric Ticker is for information and entertainment only.',
         'It is not affiliated with, endorsed by or sponsored by the ICC',
-        'Questions about these terms: ajaykanani01818@gmail.com',
+        'Questions about these terms: crictickerscore@gmail.com',
       ]) {
         expect(text, contains(s));
       }
@@ -527,12 +527,12 @@ void main() {
 
         final mail = tapOf(
           'Questions about these terms',
-          'ajaykanani01818@gmail.com',
+          'crictickerscore@gmail.com',
         );
         expect(mail, isNotNull);
         mail!();
         await tester.pump();
-        expect(opened.last.toString(), 'mailto:ajaykanani01818@gmail.com');
+        expect(opened.last.toString(), 'mailto:crictickerscore@gmail.com');
 
         final privacy = tapOf(
           'How we handle information is described in our',
@@ -567,7 +567,7 @@ void main() {
       await tester.pump();
       expect(
         opened.last.toString(),
-        'mailto:ajaykanani01818@gmail.com?subject=Cric%20Ticker%20Feedback',
+        'mailto:crictickerscore@gmail.com?subject=Cric%20Ticker%20Feedback',
       );
       final text = await readWholePage(tester);
       expect(
@@ -578,9 +578,8 @@ void main() {
         text,
         contains('Open Settings in the app and choose Light, Dark or System.'),
       );
-      await tester.tap(find.byKey(const ValueKey('contact_web')));
-      await tester.pump();
-      expect(opened.last.toString(), Brand.supportUrl);
+      // No support-page / website link: support is by email only.
+      expect(find.byKey(const ValueKey('contact_web')), findsNothing);
     });
 
     testWidgets('a throwing launcher never crashes', (tester) async {
@@ -594,7 +593,7 @@ void main() {
       );
     });
 
-    testWidgets('About: brand, version, coverage, website', (tester) async {
+    testWidgets('About: brand, version, coverage; no website link', (tester) async {
       await pumpApp(tester, '/live/about');
       await tester.pump();
       expect(find.text('About Cric Ticker'), findsOneWidget);
@@ -605,9 +604,7 @@ void main() {
         text,
         contains('Coverage depends on the data available from our providers.'),
       );
-      await tester.tap(find.byKey(const ValueKey('about_website')));
-      await tester.pump();
-      expect(opened.last.toString(), Brand.websiteUrl);
+      expect(find.byKey(const ValueKey('about_website')), findsNothing);
     });
 
     testWidgets('App info: name, version, platform; empty version hidden', (

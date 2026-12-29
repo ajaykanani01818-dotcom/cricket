@@ -16,7 +16,12 @@ enum AdMode {
   live,
 }
 
-const AdMode adMode = AdMode.auto;
+// TEST ADS ONLY for now (owner, 24 Nov 2026): every build, including release,
+// serves Google's test ads. The live IDs above belong to the OLD CrickBex
+// AdMob account and must never serve here. When the owner supplies the Cric
+// Ticker AdMob account: paste its IDs into _liveIds, set this back to
+// AdMode.auto, and replace the release admobAppId in android/app/build.gradle.kts.
+const AdMode adMode = AdMode.test;
 
 /// Device IDs that always receive test ads even in a live release build.
 /// Find yours in logcat ("Use RequestConfiguration.Builder.setTestDeviceIds…").

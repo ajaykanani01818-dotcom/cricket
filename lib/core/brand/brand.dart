@@ -54,7 +54,7 @@ class Brand {
 
   // ── Contact & legal (owner-provided). Null = not available: the UI must
   // hide the field entirely, never show placeholder text. ──
-  static const supportEmail = 'ajaykanani01818@gmail.com';
+  static const supportEmail = 'crictickerscore@gmail.com';
 
   /// Feedback goes to the support inbox.
   static const feedbackEmail = supportEmail;

@@ -39,7 +39,7 @@ void main() {
   test('no legacy brand or contact in the bundled documents', () {
     for (final s in [privacyPolicyHtml, termsOfUseHtml]) {
       expect(RegExp('crick\\s?bex', caseSensitive: false).hasMatch(s), isFalse);
-      expect(s, contains('ajaykanani01818@gmail.com'));
+      expect(s, contains('crictickerscore@gmail.com'));
     }
   });
 }

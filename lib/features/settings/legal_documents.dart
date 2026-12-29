@@ -58,7 +58,7 @@ const String privacyPolicyHtml = r'''<main>
 <p>We may update this policy. When we do, we will change the effective date at the top of this page. Significant changes will also be noted in the app's release notes.</p>
 
 <h2>12. Contact</h2>
-<p>Questions or requests about privacy: <a href="mailto:ajaykanani01818@gmail.com">ajaykanani01818@gmail.com</a></p>
+<p>Questions or requests about privacy: <a href="mailto:crictickerscore@gmail.com">crictickerscore@gmail.com</a></p>
 </main>''';
 
 const String termsOfUseHtml = r'''<main>
@@ -104,5 +104,5 @@ const String termsOfUseHtml = r'''<main>
 <p>How we handle information is described in our <a href="privacy-policy.html">privacy policy</a>.</p>
 
 <h2>11. Contact</h2>
-<p>Questions about these terms: <a href="mailto:ajaykanani01818@gmail.com">ajaykanani01818@gmail.com</a></p>
+<p>Questions about these terms: <a href="mailto:crictickerscore@gmail.com">crictickerscore@gmail.com</a></p>
 </main>''';

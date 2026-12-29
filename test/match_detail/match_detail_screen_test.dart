@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:crickbex/core/api/json.dart';
+import 'package:crickbex/core/sound/match_sounds.dart';
 import 'package:crickbex/core/theme/app_theme.dart';
 import 'package:crickbex/core/widgets/score_text.dart';
 import 'package:crickbex/core/widgets/seam_strip.dart';
@@ -8,6 +9,7 @@ import 'package:crickbex/features/ads/ads_backend.dart';
 import 'package:crickbex/features/ads/ads_manager.dart';
 import 'package:crickbex/features/match_detail/logic/match_detail_logic.dart';
 import 'package:crickbex/features/match_detail/match_detail_screen.dart';
+import 'package:crickbex/features/match_detail/widgets/ball_celebration.dart';
 import 'package:crickbex/features/match_detail/tabs/playing_xi_tab.dart';
 import 'package:crickbex/features/match_detail/tabs/scorecard_tab.dart';
 import 'package:crickbex/features/match_detail/tabs/stats_tab.dart';
@@ -222,7 +224,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('live match without ball-by-ball data: no (empty) Summary tab, lands on Commentary', (tester) async {
+    testWidgets('live match without ball-by-ball data: no (empty) Summary tab, lands on Live', (tester) async {
       // Seen on real data: a live T20 before the first ball (UAEW 0/0,
       // PNGW yet to bat) had no live payload and rendered an empty Summary.
       final api = FakeApi()
@@ -233,7 +235,8 @@ void main() {
       await settle(tester);
       expect(find.byKey(const ValueKey('match_detail_tab_summary')), findsNothing);
       expect(find.byKey(const ValueKey('match_detail_summary_tab')), findsNothing);
-      expect(find.byKey(const ValueKey('match_detail_tab_commentary')), findsOneWidget);
+      expect(find.byKey(const ValueKey('match_detail_tab_live')), findsOneWidget);
+      expect(find.byKey(const ValueKey('match_detail_live_tab')), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
@@ -291,7 +294,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byKey(const ValueKey('match_detail_wicket_band')), findsOneWidget);
       expect(find.text('Wicket: Temba Bavuma 19 (55), b Taskin Ahmed'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 5));
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byKey(const ValueKey('match_detail_wicket_band')), findsNothing);
 
@@ -304,16 +307,67 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byKey(const ValueKey('match_detail_wicket_band')), findsNothing);
     });
+
+    testWidgets('new six / four / wicket: celebration + matching sound; first load and catch-up: none', (tester) async {
+      final played = <BallMoment>[];
+      MatchSounds.debugOnPlay = played.add;
+      addTearDown(() {
+        MatchSounds.debugOnPlay = null;
+        MatchSounds.instance.enabled.value = true;
+      });
+      final api = FakeApi()..detail = ((_) => ok(liveStatusDetail()));
+      await pumpScreen(tester, api);
+      await settle(tester);
+      expect(find.byType(BallCelebration), findsNothing, reason: 'never on first render');
+      expect(played, isEmpty);
+
+      Future<void> poll(List<String> balls, {int wickets = 4, String? name}) async {
+        api.live = (_) => ok(liveWithNewBalls(balls, wickets: wickets, wicketName: name));
+        await tester.pump(const Duration(seconds: 10));
+        await tester.pump();
+        await tester.pump();
+      }
+
+      await poll(['6']);
+      expect(find.byKey(const ValueKey('match_detail_celebration_six')), findsOneWidget);
+      expect(find.text('SIX!'), findsOneWidget);
+      expect(played, [BallMoment.six]);
+      await tester.pump(const Duration(seconds: 5));
+      expect(find.byType(BallCelebration), findsNothing, reason: 'clears itself');
+
+      await poll(['6', '4']);
+      expect(find.text('FOUR!'), findsOneWidget);
+      expect(played.last, BallMoment.four);
+      await tester.pump(const Duration(seconds: 5));
+
+      await poll(['6', '4', 'WK'], wickets: 5, name: 'Temba Bavuma');
+      expect(find.text('OUT!'), findsOneWidget);
+      expect(played.last, BallMoment.wicket);
+      await tester.pump(const Duration(seconds: 4));
+
+      // Catch-up (several balls at once): no replay.
+      final n = played.length;
+      await poll(['6', '4', 'WK', '6', '4'], wickets: 5);
+      expect(find.byType(BallCelebration), findsNothing);
+      expect(played.length, n);
+
+      // Sounds off: the visual still shows, no sound.
+      MatchSounds.instance.enabled.value = false;
+      await poll(['6', '4', 'WK', '6', '4', '6'], wickets: 5);
+      expect(find.text('SIX!'), findsOneWidget);
+      expect(played.length, n);
+      await tester.pump(const Duration(seconds: 5));
+    });
   });
 
   group('tabs', () {
-    testWidgets('Summary / Commentary / Scorecard / Stats / Info in a fixed order, kept alive, no refetch', (tester) async {
+    testWidgets('Summary / Commentary / Scorecard / Stats / Squads / Info in a fixed order, kept alive, no refetch', (tester) async {
       final api = FakeApi()..detail = ((_) => ok(completedDetailData()));
       await pumpScreen(tester, api);
       await settle(tester);
-      final xs = [for (final t in MatchTab.values) tester.getTopLeft(find.byKey(ValueKey('match_detail_tab_${t.name}'))).dx];
+      final xs = [for (final t in MatchTab.values.where((t) => t != MatchTab.live)) tester.getTopLeft(find.byKey(ValueKey('match_detail_tab_${t.name}'))).dx];
       expect(xs, orderedEquals([...xs]..sort()));
-      expect(MatchTab.values.map((t) => t.label), ['Summary', 'Commentary', 'Scorecard', 'Stats', 'Info']);
+      expect(MatchTab.values.map((t) => t.label), ['Live', 'Summary', 'Commentary', 'Scorecard', 'Stats', 'Squads', 'Info']);
       expect(find.byKey(const ValueKey('match_detail_summary_tab')), findsOneWidget);
       expect(find.byKey(const ValueKey('match_detail_digest_0')), findsOneWidget);
 
@@ -331,12 +385,17 @@ void main() {
       expect(find.byType(MatchScorecardTab), findsNothing);
       expect(find.byType(MatchScorecardTab, skipOffstage: false), findsOneWidget);
 
+      await tapKey(tester, 'match_detail_tab_squads');
+      await settle(tester, 3);
+      expect(find.byKey(const ValueKey('match_detail_squads_tab')), findsOneWidget);
+      expect(tester.widget<MatchPlayingXITab>(find.byType(MatchPlayingXITab)).isLive, isFalse);
+
       await tapKey(tester, 'match_detail_tab_info');
       await settle(tester, 3);
       expect(find.byKey(const ValueKey('match_detail_info_tab')), findsOneWidget);
       expect(find.text('Bangladesh opt to bat'), findsOneWidget);
       expect(find.byKey(const ValueKey('match_detail_weather')), findsOneWidget);
-      expect(tester.widget<MatchPlayingXITab>(find.byType(MatchPlayingXITab)).isLive, isFalse);
+      expect(find.byType(MatchPlayingXITab), findsNothing, reason: 'line-ups moved to Squads');
 
       await tapKey(tester, 'match_detail_tab_commentary');
       await settle(tester, 3);
@@ -350,13 +409,30 @@ void main() {
       expect(api.count('commentary'), 1);
     });
 
-    testWidgets('Summary tab only for a completed match; live opens on Commentary', (tester) async {
+    testWidgets('upcoming match: only Info and Squads tabs, opens on Info', (tester) async {
+      final api = FakeApi(matchId: 'w2bXPRS')..detail = ((_) => ok(upcomingDetail()));
+      await pumpScreen(tester, api, matchId: 'w2bXPRS');
+      await settle(tester);
+      for (final t in [MatchTab.info, MatchTab.squads]) {
+        expect(find.byKey(ValueKey('match_detail_tab_${t.name}')), findsOneWidget, reason: t.label);
+      }
+      for (final t in [MatchTab.summary, MatchTab.commentary, MatchTab.scorecard, MatchTab.stats]) {
+        expect(find.byKey(ValueKey('match_detail_tab_${t.name}')), findsNothing, reason: '${t.label} hidden before the start');
+      }
+      expect(find.byKey(const ValueKey('match_detail_info_tab')), findsOneWidget);
+      await tapKey(tester, 'match_detail_tab_squads');
+      await settle(tester, 2);
+      expect(find.byKey(const ValueKey('match_detail_squads_tab')), findsOneWidget);
+    });
+
+    testWidgets('Summary tab only for a completed match; Live tab only while in play, opens on it', (tester) async {
       final live = FakeApi()..detail = ((_) => ok(liveStatusDetail()));
       await pumpScreen(tester, live);
       await settle(tester);
       expect(find.byKey(const ValueKey('match_detail_tab_summary')), findsNothing);
       expect(find.byKey(const ValueKey('match_detail_summary_tab')), findsNothing);
-      for (final t in [MatchTab.commentary, MatchTab.scorecard, MatchTab.stats, MatchTab.info]) {
+      expect(find.byKey(const ValueKey('match_detail_live_tab')), findsOneWidget);
+      for (final t in [MatchTab.live, MatchTab.commentary, MatchTab.scorecard, MatchTab.stats, MatchTab.squads, MatchTab.info]) {
         expect(find.byKey(ValueKey('match_detail_tab_${t.name}')), findsOneWidget, reason: t.label);
       }
     });
@@ -367,6 +443,7 @@ void main() {
       await settle(tester);
       expect(find.byKey(const ValueKey('match_detail_tab_summary')), findsOneWidget);
       expect(find.byKey(const ValueKey('match_detail_summary_tab')), findsOneWidget);
+      expect(find.byKey(const ValueKey('match_detail_tab_live')), findsNothing, reason: 'Live tab is for in-play matches only');
     });
   });
 
@@ -570,7 +647,7 @@ void main() {
       await settle(tester, 2);
       expect(find.byKey(const ValueKey('match_detail_reward_gate_scorecard')), findsOneWidget);
       expect(find.byType(MatchScorecardTab), findsNothing);
-      await tapKey(tester, 'match_detail_tab_info');
+      await tapKey(tester, 'match_detail_tab_squads');
       await settle(tester, 2);
       await tester.scrollUntilVisible(find.byKey(const ValueKey('match_detail_reward_gate_playing_xi')), 300, scrollable: mainScrollable);
       expect(find.byType(MatchPlayingXITab, skipOffstage: false), findsNothing, reason: 'gated section must not mount/fetch');

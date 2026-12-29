@@ -182,8 +182,15 @@ void main() {
       expect(isUsingTestAds(isRelease: false, platform: TargetPlatform.android), isTrue);
     });
 
-    test('release builds use RN live ids on Android', () {
+    test('shipped adMode serves test ads in release builds (no old live ids)', () {
+      expect(adMode, AdMode.test);
       final ids = resolveAdUnitIds(isRelease: true, platform: TargetPlatform.android);
+      expect(ids.banner, testIdsFor(TargetPlatform.android).banner);
+      expect(ids.interstitial, isNot(contains('4606250338441432')));
+    });
+
+    test('auto mode: release builds use the live ids on Android', () {
+      final ids = resolveAdUnitIds(mode: AdMode.auto, isRelease: true, platform: TargetPlatform.android);
       expect(ids.banner, 'ca-app-pub-4606250338441432/3202539485');
       expect(ids.adaptiveBanner, 'ca-app-pub-4606250338441432/3202539485');
       expect(ids.interstitial, 'ca-app-pub-4606250338441432/7645076321');
@@ -200,7 +207,7 @@ void main() {
     test('per-key fallback for empty/malformed live ids; adaptive reuses banner', () {
       const live = AdUnitIds(
           banner: 'ca-app-pub-1/2', adaptiveBanner: 'XXXX', interstitial: '', rewarded: 'ca-app-pub-1/3', native: ' ', appOpen: 'bad');
-      final ids = resolveAdUnitIds(isRelease: true, platform: TargetPlatform.android, live: live);
+      final ids = resolveAdUnitIds(mode: AdMode.auto, isRelease: true, platform: TargetPlatform.android, live: live);
       expect(ids.banner, 'ca-app-pub-1/2');
       expect(ids.adaptiveBanner, 'ca-app-pub-1/2');
       expect(ids.interstitial, 'ca-app-pub-3940256099942544/1033173712');

@@ -25,8 +25,8 @@ class ContactInfo {
   static const brand = ContactInfo(
     email: Brand.supportEmail,
     feedbackSubject: Brand.feedbackSubject,
-    websiteUrl: Brand.websiteUrl,
-    supportUrl: Brand.supportUrl,
+    // No website / support-page links in the app: support is by email, and
+    // only the privacy policy and terms keep an online copy (Play policy).
     phone: Brand.phone,
     address: Brand.address,
     twitterUrl: Brand.twitterUrl,

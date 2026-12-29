@@ -102,7 +102,14 @@ class HomeController extends ChangeNotifier {
 
   /// Finished matches from `/match/recent`, newest first.
   List<MatchSummary> results = const [];
-  FeaturedOver? featuredOver;
+  /// Current over per in-play match id (balls strip on each live card).
+  Map<String, FeaturedOver> liveOvers = const {};
+
+  /// Over of the first in-play match.
+  FeaturedOver? get featuredOver {
+    final first = liveMatches.where((m) => m.isInPlay).firstOrNull;
+    return first == null ? null : liveOvers[first.id];
+  }
 
   bool loading = true;
 
@@ -276,43 +283,50 @@ class HomeController extends ChangeNotifier {
     unawaited(_refreshFeaturedOver());
   }
 
-  /// Current over for the first live match (one request per poll, only
-  /// while a match is in play). Silent: no ball data = no strip.
+  /// Current over for every in-play match shown on Home (one request each
+  /// per poll, in parallel). Silent: no ball data = no strip for that card.
   Future<void> _refreshFeaturedOver() async {
-    final first = liveMatches.where((m) => m.isInPlay).firstOrNull;
-    if (first == null || first.id.isEmpty) {
-      if (featuredOver != null) {
-        featuredOver = null;
-        _notify();
+    final ids = [
+      for (final m in liveMatches)
+        if (m.isInPlay && m.id.isNotEmpty) m.id,
+    ].take(5).toList();
+    final results = await Future.wait([for (final id in ids) _fetchOver(id)]);
+    if (_disposed) return;
+    final next = <String, FeaturedOver>{
+      for (final o in results)
+        if (o != null) o.matchId: o,
+    };
+    var same = next.length == liveOvers.length;
+    if (same) {
+      for (final e in next.entries) {
+        final prev = liveOvers[e.key];
+        if (prev == null ||
+            prev.overNumber != e.value.overNumber ||
+            !listEquals(prev.balls, e.value.balls)) {
+          same = false;
+          break;
+        }
       }
-      return;
     }
+    if (!same) {
+      liveOvers = next;
+      _notify();
+    }
+  }
+
+  Future<FeaturedOver?> _fetchOver(String id) async {
     try {
-      final res = await _match.getMatchById(first.id);
-      if (_disposed) return;
+      final res = await _match.getMatchById(id);
       final data = J.map(res.data);
       final balls = [
         for (final b in J.maps(J.at(data, 'currentOver.balls')))
           if (J.text(b['value']) != null) J.text(b['value'])!,
       ];
-      final next = balls.isEmpty
-          ? null
-          : FeaturedOver(
-              first.id,
-              balls,
-              J.integer(J.at(data, 'currentOver.overNumber')),
-            );
-      final prev = featuredOver;
-      final same =
-          prev?.matchId == next?.matchId &&
-          prev?.overNumber == next?.overNumber &&
-          listEquals(prev?.balls, next?.balls);
-      if (!same) {
-        featuredOver = next;
-        _notify();
-      }
+      if (balls.isEmpty) return null;
+      return FeaturedOver(id, balls, J.integer(J.at(data, 'currentOver.overNumber')));
     } catch (_) {
-      // Keep the previous strip; the card works without it.
+      // Keep the card without a strip; it works fine without one.
+      return liveOvers[id];
     }
   }
 

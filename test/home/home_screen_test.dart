@@ -121,7 +121,7 @@ void main() {
     await _unmount(tester);
   });
 
-  testWidgets('live: raised card with seam strip + other live as rows', (
+  testWidgets('live: swipe carousel of cards, seam strip on the featured one', (
     tester,
   ) async {
     final api = FakeApi(_liveRoutes());
@@ -144,7 +144,8 @@ void main() {
     );
     expect(find.text('Over 62'), findsOneWidget);
     expect(find.text('UAE Bulls need 87 runs in 35 balls'), findsNWidgets(2));
-    expect(find.byKey(const ValueKey('home_live_row_L2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_live_card_L2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_live_carousel')), findsOneWidget);
     expect(find.byKey(const ValueKey('home_live_empty')), findsNothing);
     expect(find.textContaining('2 matches'), findsOneWidget);
     expect(api.count('/match/L1'), 1, reason: 'one detail request per poll');
@@ -473,7 +474,8 @@ void main() {
 
     await _pumpHome(tester, FakeApi(_liveRoutes()), size: const Size(320, 640));
     expect(tester.takeException(), isNull);
-    expect(find.byType(LiveMatchCard), findsOneWidget);
+    // Carousel: the current card plus the next one peeking in.
+    expect(find.byType(LiveMatchCard), findsNWidgets(2));
     await _unmount(tester);
   });
 

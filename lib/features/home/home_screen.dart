@@ -20,16 +20,16 @@ import 'home_controller.dart';
 import 'home_models.dart';
 import 'home_widgets.dart';
 
-/// Rows shown per section before "See all".
+/// Rows shown per section before "See all" (live: cards after the first).
 const kHomeLiveRows = 4, kHomeUpcomingRows = 5, kHomeResultRows = 5;
 
 /// Width from which Home lays its sections out in two columns.
 const kHomeTwoColumnWidth = 1000.0;
 
 /// Home: glance and go (research §2). Top to bottom:
-/// 1. Live now: the first live match as the raised [LiveMatchCard] (Seam
-///    strip of the current over, hero tags for the card → Match Centre
-///    moment), the other live matches as flat rows. None live: the next
+/// 1. Live now: live matches as raised [LiveMatchCard]s in a horizontal
+///    swipe carousel ([LiveCarousel]; Seam strip of the current over, hero
+///    tags for the card → Match Centre moment). None live: the next
 ///    start counting down and a way to the schedule.
 /// 2. Starting soon: upcoming matches with per-minute countdowns.
 /// 3. Latest results: winner emphasised.
@@ -282,9 +282,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       );
     }
-    final first = list.first;
-    final over = _c.featuredOver;
-    final rest = list.skip(1).take(kHomeLiveRows).toList();
+    final shown = list.take(1 + kHomeLiveRows).toList();
     final count = list.length == 1 ? '1 match' : '${list.length} matches';
     return _section(
       title: 'Live now',
@@ -292,35 +290,21 @@ class _HomeScreenState extends State<HomeScreen> {
       liveDot: list.any((m) => m.isInPlay),
       actionLabel: 'All live',
       onAction: () => AppNav.tab(context, AppTab.live),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _pad(
-            LiveMatchCard(
-              key: ValueKey('home_live_card_${first.id}'),
-              match: first,
-              fullWidth: true,
-              heroTags: true,
-              overBalls: over?.matchId == first.id ? over!.balls : null,
-              overNumber: over?.matchId == first.id ? over!.overNumber : null,
-              onTap: () => _openMatch(first),
-            ),
-          ),
-          if (rest.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: Spacing.md),
-              child: MatchRowGroup(
-                children: [
-                  for (final m in rest)
-                    MatchRow(
-                      key: ValueKey('home_live_row_${m.id}'),
-                      match: m,
-                      onTap: () => _openMatch(m),
-                    ),
-                ],
-              ),
-            ),
-        ],
+      child: LiveCarousel(
+        itemCount: shown.length,
+        itemBuilder: (context, i) {
+          final m = shown[i];
+          final over = _c.liveOvers[m.id];
+          return LiveMatchCard(
+            key: ValueKey('home_live_card_${m.id}'),
+            match: m,
+            fullWidth: true,
+            heroTags: true,
+            overBalls: over?.balls,
+            overNumber: over?.overNumber,
+            onTap: () => _openMatch(m),
+          );
+        },
       ),
     );
   }

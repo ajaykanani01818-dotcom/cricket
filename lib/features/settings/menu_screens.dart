@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/brand/brand.dart';
 import '../../core/router/app_nav.dart';
+import '../../core/sound/match_sounds.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_controller.dart';
 import '../../core/widgets/titles.dart';
@@ -140,6 +141,28 @@ class _SettingsBodyState extends State<SettingsBody> {
                 selected: _theme.mode == mode,
                 onTap: () => _theme.setMode(mode),
               ),
+          ],
+        ),
+      ),
+      const SettingsSectionLabel('Match Centre'),
+      ValueListenableBuilder<bool>(
+        valueListenable: MatchSounds.instance.enabled,
+        builder: (context, on, _) => SettingsGroup(
+          key: const ValueKey('settings_sounds'),
+          children: [
+            SettingsRow(
+              key: const ValueKey('settings_sounds_toggle'),
+              icon: on ? Icons.volume_up_outlined : Icons.volume_off_outlined,
+              title: 'Boundary & wicket sounds',
+              subtitle: 'Play a sound on a four, six or wicket',
+              semanticsLabel:
+                  'Boundary and wicket sounds, ${on ? 'on' : 'off'}. Double tap to turn ${on ? 'off' : 'on'}',
+              onTap: () => MatchSounds.instance.setEnabled(!on),
+              trailing: Switch.adaptive(
+                value: on,
+                onChanged: MatchSounds.instance.setEnabled,
+              ),
+            ),
           ],
         ),
       ),
